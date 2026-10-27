@@ -177,7 +177,7 @@ export class RecallStore {
       if (passages.some(passage => !members.has(key(passage)))) invalid('A topic passage must cite a dependency.');
       for (const passage of passages) {
         const original = this.knowledge.inspectPassage(passage.recordId, passage.revisionId, passage.start, passage.end);
-        if (!original || !('passages' in original) || original.passages[0]?.text !== passage.text) invalid('A topic brief must retain exact original passages.');
+        if (!original || original.content.kind !== 'source' || !('passages' in original) || original.passages[0]?.text !== passage.text) invalid('A topic brief must retain exact original passages.');
       }
       const normalized = topic.trim().toLocaleLowerCase();
       const previous = this.briefs(normalized)[0];

@@ -56,8 +56,8 @@ export function RecoveryUpdates() {
       {!state.checkedAt && !state.checking && <p className="update-description">Choose Check now to look for available versions.</p>}
     </>}
     {error && <InlineNotice tone="warning">{error}</InlineNotice>}{notice && <p className="update-description" role="status">{notice}</p>}
-    {notes && state?.ada && <Dialog title={`Ada ${state.ada.version}`} onClose={() => setNotes(false)}><div className="update-dialog"><Markdown text={state.ada.notes || 'No release notes were supplied.'} /><TextButton onClick={() => setNotes(false)}>Close</TextButton></div></Dialog>}
-    {review && <Dialog title="Review plugin updates" closeDisabled={pending} onClose={() => setReviewing(false)}><div className="update-dialog">
+    {notes && state?.ada && <Dialog size="wide" title={`Ada ${state.ada.version}`} onClose={() => setNotes(false)}><div className="update-dialog"><Markdown text={state.ada.notes || 'No release notes were supplied.'} /><TextButton onClick={() => setNotes(false)}>Close</TextButton></div></Dialog>}
+    {review && <Dialog size="wide" title="Review plugin updates" closeDisabled={pending} onClose={() => setReviewing(false)}><div className="update-dialog">
       <PluginReviews review={review} />
       <p>Enabled plugins stay enabled. Disabled plugins stay disabled. Compiled views and source patches may need a checked build.</p>
       <div className="update-actions">{state?.activity?.kind === 'plugins-apply' ? cancelButton(undefined, state.activity.cancelling) : <TextButton disabled={pending} onClick={() => setReviewing(false)}>Cancel</TextButton>}<TextButton className="dialog-primary" disabled={pending} onClick={() => void run('plugins-apply', async () => { await window.ada.applyPluginUpdates(review.id); setReviewing(false); setNotice('Updates requested. Open Settings > Plugins for progress and any prepared build review.'); })}>{busy === 'plugins-apply' ? 'Updating…' : 'Apply updates'}</TextButton></div>

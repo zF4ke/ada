@@ -7,6 +7,25 @@ import { WebSearch, SearchError } from '../apps/server/src/work/web-search.ts';
 import { ModelCredentials } from '../apps/server/src/models/credentials.ts';
 
 const secret = 'fixture-secret-search-key', signal = new AbortController().signal;
+test('independent search queries run concurrently and retain partial failures and observed costs', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'Ada batched search '));
+  try {
+    let active = 0, maximum = 0, calls = 0;
+    const search = new WebSearch(directory, async (_url, init) => {
+      calls++; active++; maximum = Math.max(active, maximum);
+      await new Promise(resolve => setTimeout(resolve, 20)); active--;
+      const query = JSON.parse(String(init?.body)).q;
+      return query === 'limited' ? new Response('', { status: 429 }) : Response.json({ organic: [{ title: secret, link: 'https://fixture.test/source' }], credits: 1 });
+    }, new ModelCredentials(directory, secret, 'serper'));
+    const result = await search.batch(['first', 'limited', 'third'], 1, signal);
+    assert.ok(maximum > 1); assert.equal(calls, 3); assert.equal(result.searches.length, 3);
+    assert.equal(result.searches[0]!.ok, true); assert.equal(result.searches[1]!.ok, false); assert.equal(result.searches[2]!.ok, true);
+    assert.equal(result.credits, null, 'A failed request has no observed credit charge.'); assert.ok(!JSON.stringify(result).includes(secret));
+    const all = await search.batch(['one', 'two'], 1, signal); assert.equal(all.credits, 2);
+    await assert.rejects(search.batch(Array(5).fill('too many'), 1, signal)); assert.equal(calls, 5);
+    const controller = new AbortController(); controller.abort(); await assert.rejects(search.batch(['stopped'], 1, controller.signal), /stopped/);
+  } finally { await rm(directory, { recursive: true, force: true }); }
+});
 test('search redacts decoded strings using the key captured before concurrent rotation', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'Ada search rotation '));
   try {

@@ -50,7 +50,7 @@ test('semantic retrieval uses indexed projection lookups without changing rankin
     const sql = statements.mock.calls.map(call => call.arguments[0]).find(sql => sql.includes('AS distance') && sql.includes('FROM eligible e JOIN knowledge_search_record'))!;
     assert.ok(sql);
     const parameters = { generation: embedding.generation, query: Buffer.from(new Float32Array([1, 0]).buffer),
-      at: new Date().toISOString(), taskId: null, application: null };
+      at: new Date().toISOString(), taskId: null, application: null, capturedAfter: null, capturedBefore: null };
     const queryPlan = observer.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(parameters) as { detail: string }[];
     assert.ok(!queryPlan.some(step => /^SCAN s$/.test(step.detail)), 'Semantic ranking must not rescan the search projection for every segment.');
     assert.deepEqual(observer.prepare(sql).all(parameters), observer.prepare(sql.replace('AS MATERIALIZED', 'AS')).all(parameters));

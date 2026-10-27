@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { KnowledgeActivation } from '../../../../packages/protocol/src/activation.ts';
 import { knowledgeLabel } from '../../../../packages/protocol/src/knowledge.ts';
-import { Icon, InlineNotice, Spinner, TextButton } from './design-system/components.tsx';
+import { Icon, InlineNotice, LoadingStatus, TextButton } from './design-system/components.tsx';
 import { ViewTabs } from './design-system/view-tabs.tsx';
 import { KnowledgeNeighborhoodView } from './knowledge-neighborhood.tsx';
 import { ScrollLoader } from './scroll-loader.tsx';
@@ -19,7 +19,7 @@ export function TaskContext({ taskId, revision }: { taskId: string; revision: nu
   const record = value?.records.find(item => item.revisionId === selected);
   return <div className="task-context">
     {error && <InlineNotice tone="danger">{error}<TextButton onClick={() => setRetry(value => value + 1)}>Retry</TextButton></InlineNotice>}
-    {value === undefined && !error && <p role="status"><Spinner />Loading evidence…</p>}
+    {value === undefined && !error && <LoadingStatus>Loading evidence…</LoadingStatus>}
     {value === null && <p>No evidence selected yet.</p>}
     {value && <>
       {!value.ready && <InlineNotice>Some evidence needs review.</InlineNotice>}

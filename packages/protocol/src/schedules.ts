@@ -16,8 +16,9 @@ export type ScheduleOccurrence = {
   id: string; scheduleId: string; dueAt: string; firedAt: string; text: string;
   kind: 'reminder' | 'task'; taskId: string | null; acknowledgedAt: string | null;
 };
-export type ReminderPage = { items: ScheduleOccurrence[]; nextCursor: number | null };
+export type ReminderPage = { items: ScheduleOccurrence[]; nextCursor: number | null; order?: 'recent' };
 export type ReminderDeliveryPage = { items: (ScheduleOccurrence & { cursor: number })[]; cursor: number };
+export type ReminderNotice = { occurrence: ScheduleOccurrence; soundClaimed: boolean; native: 'pending' | 'sending' | 'failed' | 'unsupported'; attempts: number; retryAt: number; error?: string };
 export type SchedulePage = { items: Schedule[]; nextCursor: number | null; reminders: ScheduleOccurrence[]; nextReminderCursor: number | null };
 export type ScheduleControl = { id: string; revision: number; action: 'pause' | 'resume' | 'cancel' | 'edit'; spec?: ScheduleSpec };
 

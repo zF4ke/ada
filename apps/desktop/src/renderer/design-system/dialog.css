@@ -13,3 +13,6 @@
 @keyframes dialog-exit { to { opacity: 0; transform: translateY(4px) scale(.99); } }
 @keyframes dialog-backdrop-enter { from { opacity: 0; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .app-dialog[open], .app-dialog::backdrop { animation: none; } }
+
+.app-dialog[data-size="wide"] { width: 720px; max-width: calc(100vw - 32px); max-height: calc(100vh - 32px); padding: 24px; }
+.app-dialog[data-size="wide"] > header { margin-bottom: 20px; }

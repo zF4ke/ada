@@ -7,7 +7,7 @@ export { browserTools, browserToolNames } from './browser-schema.ts';
 type Target = { handle: ElementHandle<HTMLElement | SVGElement>; fingerprint: string };
 type DialogPolicy = { type: string; message: string; action: 'accept' | 'dismiss'; text?: string };
 type DialogReceipt = { page: string; type: string; message: string; action: 'accept' | 'dismiss'; matched: boolean; completed: boolean };
-type Session = { browser: Browser; close(): Promise<void>; context: BrowserContext; page: Page; pages: Map<string, Page>; downloads: Map<string, { page: string; download: Download }>; id: string; owner?: boolean; observation?: string; url?: string; frame?: Frame; frameUrl?: string; frames: Map<string, Frame>; targets: Map<string, Target>; dialogPolicy?: DialogPolicy; dialogs: DialogReceipt[]; pendingDialogs: Set<Promise<void>> };
+type Session = { browser: Browser; close(): Promise<void>; context: BrowserContext; page: Page; pages: Map<string, Page>; downloads: Map<string, { page: string; download: Download }>; id: string; navigationFailed?: boolean; owner?: boolean; observation?: string; url?: string; frame?: Frame; frameUrl?: string; frames: Map<string, Frame>; targets: Map<string, Target>; dialogPolicy?: DialogPolicy; dialogs: DialogReceipt[]; pendingDialogs: Set<Promise<void>> };
 export type BrowserObservation = {
   id: string; session: string; observedAt: string; url: string; title: string; text: string;
   dialogs: DialogReceipt[];
@@ -41,6 +41,15 @@ function frameId(session: Session, frame: Frame) {
 }
 
 /** Browser handles never cross task boundaries or survive a runtime restart. */
+export const browserReadTools = new Set(['browser_open', 'browser_observe']);
+export function recoverReleasedBrowserRead(attempt: { adapter: string; released: boolean; outcome: string; result: unknown }): ToolExecution | undefined {
+  if (!browserReadTools.has(attempt.adapter) || !attempt.released || attempt.outcome !== 'uncertain') return;
+  const previous = attempt.result && typeof attempt.result === 'object' ? attempt.result : {};
+  return { outcome: 'failed', released: true, value: { ...previous, code: 'browser_read_interrupted', retryable: true,
+    error: 'The previous source read did not finish. Its operation is released. Re-observe the page or choose another source before continuing.', navigationMayHaveOccurred: true,
+    previousObservation: previous, goalVerified: false } };
+}
+
 export class BrowserTools {
   private readonly sessions = new Map<string, Session>();
   constructor(private readonly launch: (visible?: boolean) => Promise<Browser | OwnedBrowser> = visible => launchOwnedBrowser(undefined, undefined, visible)) {}
@@ -215,7 +224,10 @@ export class BrowserTools {
       if (!await authorize() || signal.aborted) return { outcome: 'cancelled', released: true, value: { error: 'Stopped before browser dispatch.' } };
       if (name === 'browser_open') {
         dispatched = true; invalidate(session);
-        if (session.page.isClosed()) { session.page = await session.context.newPage(); session.frames.clear(); }
+        if (session.page.isClosed() || session.navigationFailed) {
+          const previous = session.page; session.page = await session.context.newPage(); session.frames.clear(); session.navigationFailed = false;
+          if (!previous.isClosed()) await previous.close();
+        }
         session.frame = session.page.mainFrame(); await session.page.goto(args.url as string, { waitUntil: 'domcontentloaded' });
       }
       else if (acts) {
@@ -241,6 +253,9 @@ export class BrowserTools {
         try { await this.close(taskId); }
         catch { return { outcome: 'uncertain', released: false, value: { error: 'The owner browser could not confirm shutdown.', effectMayHaveOccurred: dispatched } }; }
       }
+      if (name === 'browser_open' && dispatched) { const session = this.sessions.get(taskId); if (session) session.navigationFailed = true; }
+      if (browserReadTools.has(name)) return { outcome: signal.aborted ? 'cancelled' : 'failed', released: true,
+        value: { error: error instanceof Error ? error.message : 'The source read did not finish.', code: 'browser_read_failed', retryable: !signal.aborted, navigationMayHaveOccurred: dispatched, goalVerified: false } };
       return { outcome: dispatched ? 'uncertain' : signal.aborted ? 'cancelled' : 'failed', released: true,
         value: { error: error instanceof Error ? error.message : 'Browser operation failed.', effectMayHaveOccurred: dispatched } };
     } finally {

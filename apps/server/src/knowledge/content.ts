@@ -16,9 +16,11 @@ const validateSourceShape = ajv.compile(shape({ kind: { const: 'source' }, origi
   external: shape({ namespace: { type: 'string', minLength: 1, maxLength: 256 }, id: { type: 'string', minLength: 1, maxLength: 4096 } }),
 }, ['kind', 'origin', 'text']));
 export function validateSource(source: unknown): asserts source is SourceContent {
-  if (!validateSourceShape(source) || (source as SourceContent).occurredAt !== undefined && !Number.isFinite(Date.parse((source as SourceContent).occurredAt!))) {
-    throw new CommandError('invalid_input', 'Invalid original source.');
+  if (!validateSourceShape(source)) {
+    const detail = validateSourceShape.errors?.slice(0, 3).map(error => `${error.instancePath || '/'} ${error.message}`).join('; ');
+    throw new CommandError('invalid_input', `Invalid original source. ${detail ?? ''}`.trim());
   }
+  if ((source as SourceContent).occurredAt !== undefined && !Number.isFinite(Date.parse((source as SourceContent).occurredAt!))) throw new CommandError('invalid_input', 'Invalid original source. /occurredAt must be a valid timestamp.');
   if ((source as SourceContent).attachments) {
     try { parseAttachments((source as SourceContent).attachments); }
     catch { throw new CommandError('invalid_input', 'Invalid source attachments.'); }

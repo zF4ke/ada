@@ -1,10 +1,12 @@
 \manualpage{Follow and control a task}{A task keeps its goal while you discuss something else.}
 \band{tasks}
-Tasks has \textbf{All tasks}, \textbf{Active} and \textbf{Scheduled} views. A title opens its reader. \textbf{Activity} contains responses and tool results, \textbf{Summary} contains the full request and delivered files, and \textbf{Evidence} contains selected memories, gaps and exclusions. Expand the window for a longer read.
+Tasks has \textbf{All tasks}, \textbf{Active} and \textbf{Scheduled} views. Open a title for \textbf{Activity}, \textbf{Summary} or \textbf{Evidence}. These show responses and tool results, the full request and delivered files, or selected memories, gaps and exclusions. Expand the window for longer reading.
 
 Compact tool rows show an icon, name and command or target. Open a row for its arguments and output. Matching requests and executions appear once; failed attempts and retries remain visible.
 
-Completed calls have no status marker. Running, requested and unsuccessful calls show their status. Delayed task answers appear at the end of chat with their task link. Messages keeps the task's complete final answer, including links and formatting, without replacing it with an automatic summary. Switching views closes an open task thread so the next view accepts clicks.
+Subtasks start expanded. Choose \textbf{Subtasks} to hide or show their rows while work continues. Bulk dismissal keeps queued, working, paused, waiting and recovering tasks visible, including parents with active children. Failed tasks remain in Active until individually dismissed.
+
+Completed calls omit status markers; pending and unsuccessful calls show their state. Messages keeps the task's complete final answer with links and formatting. Switching views closes an open task thread.
 \begin{choices}
 Ready or running & Work is queued or executing.\\
 Waiting & A question, dependency, timer, process or retry needs to settle.\\
@@ -19,7 +21,7 @@ Stop survives restart. It cannot undo an external action that already happened. 
 
 When Ada asks a question, answer in chat or use the task's answer form. Waiting for that answer should not repeatedly poll a model.
 
-Requested monitoring can wait quietly between checks. Its short deadline survives restart and frees the worker without shell sleeps or idle model calls. Stop and Pause still apply. Waking is a reason to check again, not proof of new activity.
+Monitoring waits quietly between checks. Restart-safe deadlines release workers without idle model calls. Stop and Pause still apply. Waking means check again, not that new activity occurred.
 
 In Tasks, use \textbf{Dismissed} to search hidden goals, waiting reasons, result summaries and delivered file names. \textbf{Restore task} returns a task to the list without changing its execution. \textbf{Back to tasks} returns to the regular list.
 

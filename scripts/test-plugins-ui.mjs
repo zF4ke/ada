@@ -92,6 +92,10 @@ try {
     await plugin.getByRole('region', { name: 'Google Calendar connection', exact: true }).waitFor();
     await plugin.getByRole('button', { name: 'Set up Google connection', exact: true }).click();
     const setupGuide = page.getByRole('dialog', { name: 'Google Calendar and Tasks setup', exact: true });
+    await setupGuide.evaluate(async element => { await Promise.all(element.getAnimations().map(animation => animation.finished.catch(() => undefined))); });
+    const guideGeometry = await setupGuide.evaluate(element => ({ width: element.getBoundingClientRect().width, viewport: innerWidth, overflow: element.scrollWidth > element.clientWidth }));
+    assert.ok(Math.abs(guideGeometry.width - Math.min(720, guideGeometry.viewport - 32)) < 2, 'Long setup guides use the available width.');
+    assert.equal(guideGeometry.overflow, false, 'The setup guide stays inside narrow windows.');
     assert.match(await setupGuide.innerText(), /Publish app/);
     assert.match(await setupGuide.innerText(), /In production/);
     assert.match(await setupGuide.innerText(), /seven days/);

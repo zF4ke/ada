@@ -21,6 +21,40 @@ function pdf() {
   return Buffer.from(value);
 }
 
+for (const mode of ['complete', 'stop', 'unavailable'] as const) test(`multi-page PDF extraction commits atomically under real authorization: ${mode}`, async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'Ada documents ')), persistence = new Persistence(join(directory, 'ada.sqlite')); await persistence.ready;
+  const tools = new LocalTools(directory), taskId = randomUUID(), files = tools.workspace(taskId), signal = new AbortController().signal;
+  try {
+    await files.initialize(); await writeFile(await files.path('paper.pdf'), pdf());
+    const retained = await tools.importAsset(persistence, taskId, { path: 'paper.pdf', purpose: 'Synthetic document.' }, signal, async () => true);
+    const asset = retained.value as { recordId: string; revisionId: string };
+    await persistence.work('apply', { kind: 'start', taskId, commandId: randomUUID(), goal: 'Extract both PDF pages.', model: 'fixture' });
+    const claim = (await persistence.work('claim'))!, offer = await persistence.context('offer', taskId, claim.revision);
+    const activation = await persistence.context('accept', taskId, { offerId: offer.id, selections: [...offer.candidates.guidance, ...offer.candidates.candidates].map(item => ({ recordId: item.record.recordId, revisionId: item.record.revisionId, purpose: 'Original document evidence.' })), exclusions: [], reviews: offer.changes.map(item => ({ sequence: item.sequence, disposition: 'irrelevant', reason: 'Initial fixture evidence.' })), gaps: [] });
+    const args = { recordId: asset.recordId, revisionId: asset.revisionId, firstPage: 1, count: 2 }, attemptId = randomUUID();
+    await persistence.work('admit', claim, { id: randomUUID(), effectKey: randomUUID(), adapter: 'extract_document', request: args, resources: [], activationId: activation.id }, attemptId);
+    let checks = 0;
+    const checked = new Proxy(persistence, { get(target, key) {
+      const value = Reflect.get(target, key);
+      if (key !== 'knowledge') return typeof value === 'function' ? value.bind(target) : value;
+      return (...values: Parameters<Persistence['knowledge']>) => mode === 'unavailable' && checks === 2 && values[0] === 'inspect' && values[1] === asset.recordId ? Promise.resolve(undefined) : Reflect.apply(value, target, values);
+    } });
+    const run = tools.extractDocument(checked, args, signal, async () => {
+      checks++;
+      if (checks === 2 && mode === 'stop') { await persistence.work('apply', { kind: 'stop', commandId: randomUUID(), taskId, revision: claim.revision }); return false; }
+      await persistence.work('markSent', claim, attemptId); return true;
+    }, false, { claim, attemptId });
+    if (mode === 'complete') {
+      const result = await run, value = result.value as { pages: { text: string; coverage: string }[] };
+      assert.equal(result.outcome, 'succeeded'); assert.equal(value.pages.length, 2); assert.match(value.pages[0]!.text, /Private paper text/); assert.equal(checks, 2);
+      assert.equal((await persistence.context('currentReference', taskId))!.id, activation.id);
+      await persistence.context('assert', taskId, activation.id);
+    } else await assert.rejects(run, mode === 'stop' ? /Stopped/ : /no longer available/);
+    const records = await persistence.knowledge('browse', 0, 40);
+    assert.equal(records.records.filter(record => record.content.kind === 'statement').length, mode === 'complete' ? 2 : 0);
+  } finally { await tools.close(); await persistence.close(); assert.equal(dirname(resolve(directory)), resolve(tmpdir())); await rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
+});
+
 test('PDF extraction retains page-linked interpretations, flags visual gaps, deduplicates retries and follows source deletion', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'Ada documents ')), persistence = new Persistence(join(directory, 'ada.sqlite'));
   await persistence.ready;

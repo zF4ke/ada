@@ -49,12 +49,19 @@ await copyFile('dist/desktop/desktop.json',join(managerDirectory,'desktop.json')
 await mkdir(join(appDirectory, 'licenses'), { recursive: true });
 await copyFile('apps/desktop/src/renderer/design-system/brands/LICENSE', join(appDirectory, 'licenses/lobe-icons.txt'));
 await copyFile('apps/desktop/src/renderer/design-system/brands/SIMPLE-ICONS-LICENSE', join(appDirectory, 'licenses/simple-icons.txt'));
-// MCP code is bundled. Keep its notices without shipping duplicate runtime packages.
-const bundledMcpPackages = [
+// Bundled dependencies retain their notices without duplicate runtime packages.
+const bundledNoticePackages = [
   '@modelcontextprotocol/client', '@modelcontextprotocol/core',
   '@modelcontextprotocol/client/node_modules/zod', 'eventsource', 'eventsource-parser', 'jose', 'pkce-challenge',
+  'linkedom', '@acemir/cssom', 'css-select', 'boolbase', 'css-what', 'domhandler',
+  'domelementtype', 'domutils', 'dom-serializer', 'entities', 'nth-check',
+  'html-escaper', 'htmlparser2', 'uhyphen',
+  'htmlparser2/node_modules/domelementtype', 'htmlparser2/node_modules/domhandler',
+  'htmlparser2/node_modules/domutils', 'htmlparser2/node_modules/dom-serializer',
+  'htmlparser2/node_modules/dom-serializer/node_modules/entities',
+  'htmlparser2/node_modules/entities',
 ];
-for (const name of bundledMcpPackages) {
+for (const name of bundledNoticePackages) {
   const directory = join('node_modules', name), metadata = JSON.parse(await readFile(join(directory, 'package.json'), 'utf8'));
   const notices = (await readdir(directory)).filter(file => /^(?:licen[sc]e|notice)(?:[.-]|$)/i.test(file));
   if (!notices.length) throw new Error(`Missing bundled dependency notice: ${metadata.name}`);

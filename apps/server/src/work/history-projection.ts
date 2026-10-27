@@ -1,6 +1,7 @@
 import type { ChatMessage, ToolSchema } from '../models/request.ts';
 import { conversationContextPolicy } from '../models/context-budget.ts';
 import { omittedHistoryEvidence, retainedTaskEvidence, taskToolGroups } from './tool-result-context.ts';
+import { previewSourceBatch } from './source-preview.ts';
 
 export const taskHistoryPolicy = {
   // Keep two complete native tool groups and a recent working set of result bodies.
@@ -14,6 +15,7 @@ export const taskHistoryPolicy = {
   // Avoid changing history for a few small receipts with negligible savings.
   minimumReclaimedTokens: 8 * 1024,
   maximumReceiptStringCharacters: 256,
+  maximumSourceFailureReceiptBytes: 2048,
 } as const;
 const bytes = (value: unknown) => Buffer.byteLength(JSON.stringify(value));
 const object = (value: unknown): Record<string, unknown> | undefined => value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
@@ -24,7 +26,7 @@ function unsettledSession(value: Record<string, unknown>) {
     && (session.state === 'running' || session.state === 'uncertain') ? { id: session.id, state: session.state } : undefined;
 }
 
-export function omittedTaskReceipt(value: Record<string, unknown>) {
+export function omittedTaskReceipt(value: Record<string, unknown>, sourcePreviewBytes = 2048) {
   if (typeof value.operationId !== 'string' || typeof value.outcome !== 'string' || !Object.hasOwn(value, 'result')) return undefined;
   const result = object(value.result), summary: Record<string, unknown> = {};
   if (value.outcome !== 'succeeded') {
@@ -46,12 +48,42 @@ export function omittedTaskReceipt(value: Record<string, unknown>) {
     if (typeof cell?.id === 'string' && cell.id.length <= taskHistoryPolicy.maximumReceiptStringCharacters && cell.state === 'running') summary.cell = { id: cell.id, state: cell.state };
     if (typeof result?.hasMoreOutput === 'boolean') summary.hasMoreOutput = result.hasMoreOutput;
   }
-  return { operationId: value.operationId, outcome: value.outcome, result: summary, resultOmitted: true,
+  const receipt = { operationId: value.operationId, outcome: value.outcome, result: summary, resultOmitted: true,
     originalBytes: bytes(value), retrieval: { tool: 'read_task_history', operationId: value.operationId, offset: 0 } };
+  const previousFailures = value.resultOmitted === true && Array.isArray(result?.failedSources);
+  const failures = previousFailures ? (result!.failedSources as unknown[]).map(object).filter((source): source is Record<string, unknown> => Boolean(source))
+    : Array.isArray(result?.sources) ? result.sources.map(object).filter((source): source is Record<string, unknown> => source?.ok === false) : [];
+  const count = failures.length + (previousFailures && Number.isSafeInteger(result?.failedSourcesOmitted) && Number(result?.failedSourcesOmitted) >= 0 ? Number(result!.failedSourcesOmitted) : 0);
+  if (count) {
+    const retained: Record<string, unknown>[] = [];
+    summary.failedSourceCount = count; summary.failedSources = retained; summary.failedSourcesOmitted = count;
+    summary.partial = typeof result?.partial === 'boolean' ? result.partial : Array.isArray(result?.sources) && result.sources.some(source => object(source)?.ok === true);
+    for (const failure of failures) {
+      const entry: Record<string, unknown> = {};
+      for (const key of ['requestedUrl', 'url']) if (typeof failure[key] === 'string' && (key !== 'url' || failure.url !== failure.requestedUrl)) entry[key] = failure[key];
+      if (typeof failure.status === 'number') entry.status = failure.status;
+      if (typeof failure.error === 'string') {
+        let end = Math.min(failure.error.length, taskHistoryPolicy.maximumReceiptStringCharacters);
+        if (/[\uD800-\uDBFF]/.test(failure.error[end - 1] ?? '') && /[\uDC00-\uDFFF]/.test(failure.error[end] ?? '')) end--;
+        entry.error = failure.error.slice(0, end);
+        if (end < failure.error.length || failure.errorTruncated === true) entry.errorTruncated = true;
+      }
+      retained.push(entry); summary.failedSourcesOmitted = count - retained.length;
+      if (bytes(receipt) > taskHistoryPolicy.maximumSourceFailureReceiptBytes) {
+        retained.pop(); summary.failedSourcesOmitted = count - retained.length;
+      }
+    }
+  }
+  if (result && (result.sourcePreview === true || Array.isArray(result.sources) && result.sources.some(source => object(source)?.ok === true))) {
+    const preview = previewSourceBatch(result, sourcePreviewBytes);
+    if (preview) Object.assign(summary, preview);
+    if (typeof result.partial === 'boolean') summary.partial = result.partial;
+  }
+  return receipt;
 }
 
 function previewReceipt(value: Record<string, unknown>, message: ChatMessage) {
-  const receipt = omittedTaskReceipt(value);
+  const receipt = omittedTaskReceipt(value, 12 * 1024);
   if (!receipt) return undefined;
   const result = object(value.result);
   const preview: Record<string, unknown> = {};
@@ -74,10 +106,10 @@ function previewReceipt(value: Record<string, unknown>, message: ChatMessage) {
 }
 
 /** Project old successful result bodies; stored evidence and native provider continuations stay exact. */
-export function projectTaskHistory<T extends { messages: ChatMessage[]; tools: ToolSchema[] }>(request: T): T {
+export function projectTaskHistory<T extends { messages: ChatMessage[]; tools: ToolSchema[] }>(request: T, recoveredBudget?: number): T {
   if (!request.tools.some(tool => tool.function.name === 'read_task_history')) return request;
   const { groups, count: groupCount } = taskToolGroups(request.messages);
-  const recovered = retainedTaskEvidence(request.messages);
+  const recovered = retainedTaskEvidence(request.messages, recoveredBudget);
   const recentBytes = taskHistoryPolicy.recentResultTokens / conversationContextPolicy.estimatedTokensPerByte;
   const minimumSavings = taskHistoryPolicy.minimumReclaimedTokens / conversationContextPolicy.estimatedTokensPerByte;
   const messages = [...request.messages];

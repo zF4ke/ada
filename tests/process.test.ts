@@ -5,6 +5,8 @@ import { mkdtemp, rm, readFile, access } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { resolve, join, dirname, basename } from 'node:path';
 import { WindowsProcess, processEnvironment } from '../apps/server/src/work/process.ts';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 
 async function fixture() {
   const directory = await mkdtemp(join(tmpdir(), 'Ada process café '));
@@ -16,6 +18,38 @@ async function fixture() {
     } };
 }
 const exists = (path: string) => access(path).then(() => true, () => false);
+
+test('owned-process defaults select Python stream UTF-8 without changing its file encoding mode', () => {
+  const environment = processEnvironment();
+  assert.equal(environment.PYTHONIOENCODING, 'utf-8');
+  assert.equal(environment.PYTHONUTF8, undefined);
+});
+
+test('real owned Python preserves Unicode stdout and stderr and accepts an explicit stream-encoding override', { timeout: 15000 }, async t => {
+  let python: string | undefined;
+  try {
+    const located = await promisify(execFile)('where.exe', ['python.exe'], { windowsHide: true });
+    python = located.stdout.split(/\r?\n/).find(path => path.trim() && !/\\WindowsApps\\/i.test(path))?.trim();
+  } catch {}
+  if (!python) { t.skip('Python is not installed on PATH.'); return; }
+  const f = await fixture();
+  const stdout = '\u03b2 \u6771\u4eac \ud83d\ude42', stderr = '\u00e9 \u03b2';
+  const script = "import sys; sys.stdout.write('\\u03b2 \\u6771\\u4eac \\U0001f642'); sys.stderr.write('\\u00e9 \\u03b2')";
+  try {
+    const environment: Record<string, string> = { ...processEnvironment(), PYTHONUTF8: '0' };
+    delete environment.PYTHONIOENCODING;
+    const request = { attempt: randomUUID(), executable: python, arguments: ['-c', script], cwd: f.directory, environment };
+    const result = await f.process.run(request, new AbortController().signal, async () => true);
+    assert.equal(result.outcome, 'exited'); assert.equal(result.released, true);
+    assert.equal(result.exitCode, 0, result.stderr || result.error);
+    assert.equal(result.stdout, stdout); assert.equal(result.stderr, stderr);
+    const overridden = await f.process.run({ ...request, attempt: randomUUID(), environment: { ...environment, pythonioencoding: 'ascii:backslashreplace' } }, new AbortController().signal, async () => true);
+    assert.equal(overridden.exitCode, 0, overridden.stderr || overridden.error);
+    assert.equal(overridden.stdout, '\\u03b2 \\u6771\\u4eac \\U0001f642');
+    assert.equal(overridden.stderr, '\\xe9 \\u03b2');
+    assert.equal(overridden.released, true);
+  } finally { await f.close(); }
+});
 test('a task build receives its own installation data directory through the real process boundary', async () => {
   const f = await fixture();
   try {

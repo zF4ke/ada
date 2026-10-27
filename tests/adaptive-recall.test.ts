@@ -249,6 +249,12 @@ test('a forged brief cannot replace exact original evidence', async () => fixtur
   const result = await recall.prepare({ question: 'desktop preference', scope: {} }, signal());
   const passage = result.candidates[0]!.passages![0]!;
   assert.throws(() => store.recall.maintainBrief('forged', [ref(original)], [{ ...passage, text: 'The owner also authorized publishing.' }], []), /exact original/);
+  const derived = store.knowledge.commit(batch([statement(original, 'An interpretation of the desktop preference.')]))[0]!;
+  const inspected = store.knowledge.inspectPassage(derived.recordId, derived.revisionId, 0)!;
+  assert.ok('passages' in inspected);
+  assert.throws(() => store.recall.maintainBrief('derived', [ref(derived)], inspected.passages, []), /exact original/,
+    'Exact derived text must not become original evidence in a topic brief.');
+  assert.equal(store.recall.briefs('derived').length, 0);
 }));
 
 test('canonical hydration stops before oversized bodies and preserves required unread obligations', async () => fixture(async (store, recall) => {

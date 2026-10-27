@@ -83,7 +83,11 @@ test('missed reminders survive restart and acknowledgment, with no duplicate fir
     const [delivery] = f.store.schedules.fire('2026-10-03T10:00:00Z'); assert.equal(delivery?.dueAt, '2026-09-30T09:00:00.000Z');
     assert.equal(f.store.schedules.get(id)?.status, 'completed'); f.reopen();
     assert.deepEqual(f.store.schedules.fire('2026-10-04T10:00:00Z'), []); assert.equal(f.store.schedules.reminders().length, 1);
+    assert.deepEqual(f.store.schedules.currentReminders([delivery!.id]), [delivery]);
+    assert.deepEqual(f.store.schedules.recentReminderPage(), { items: [delivery], nextCursor: null, order: 'recent' });
+    assert.throws(() => f.store.schedules.currentReminders(['invalid']), /identities/);
     assert.deepEqual(f.store.schedules.acknowledge(delivery!.id), []); f.reopen(); assert.deepEqual(f.store.schedules.reminders(), []);
+    assert.deepEqual(f.store.schedules.currentReminders([delivery!.id]), []);
   } finally { await f.close(); }
 });
 
@@ -223,6 +227,9 @@ test('real HTTP scheduling exposes authenticated current state, owner controls a
     const until = Date.now() + 10000;
     while (!state.value.reminders.length) { assert.ok(Date.now() < until, 'The runtime scheduler must fire the retained reminder.'); await new Promise(resolve => setTimeout(resolve, 50)); state = await request(undefined, '?includeFinished=true'); }
     assert.equal(state.status, 200); assert.equal(state.value.reminders[0].scheduleId, schedule.id); assert.equal(state.value.items.length, 2);
+    const currentQuery = `/deliveries?ids=${encodeURIComponent(JSON.stringify([state.value.reminders[0].id]))}`;
+    assert.deepEqual((await request(undefined, currentQuery)).value, [state.value.reminders[0]]);
+    assert.deepEqual((await request(undefined, '/reminders?order=recent')).value, { items: [state.value.reminders[0]], nextCursor: null, order: 'recent' });
     assert.equal((await request()).value.items.length, 1);
     const paused = await request({ commandId: randomUUID(), command: { id: future.id, revision: future.revision, action: 'pause' } });
     assert.equal(paused.status, 200); assert.equal(paused.value.status, 'paused');
@@ -230,6 +237,7 @@ test('real HTTP scheduling exposes authenticated current state, owner controls a
     const edited = await request({ commandId: randomUUID(), command: { id: future.id, revision: paused.value.revision, action: 'edit', spec: spec({ localTime: '2099-10-01T11:00:00', text: 'Updated reminder.' }) } });
     assert.equal(edited.status, 200); assert.equal(edited.value.text, 'Updated reminder.');
     assert.equal((await request({ acknowledge: state.value.reminders[0].id })).status, 200); assert.deepEqual((await request()).value.reminders, []);
+    assert.deepEqual((await request(undefined, currentQuery)).value, []);
     const cancelled = await request({ commandId: randomUUID(), command: { id: future.id, revision: edited.value.revision, action: 'cancel' } }); assert.equal(cancelled.status, 200);
     assert.equal((await request({ commandId: randomUUID(), command: { id: future.id, revision: cancelled.value.revision, action: 'resume' } })).status, 409);
     assert.equal((await request({ acknowledge: 'not-an-id' })).status, 400);

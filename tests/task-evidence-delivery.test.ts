@@ -40,10 +40,16 @@ test('history pages are never mistaken for execution receipts', () => {
 test('aging history pages preserves their exact recovery cursor without growing the working set indefinitely', () => {
   const request = evidenceGroups(30), original = JSON.stringify(request);
   const projected = fitTaskContext(request, { contextLength: 1048576 });
-  assert.ok(JSON.stringify(projected).length < original.length / 4);
+  const bodies = projected.messages.filter(message => message.role === 'tool').map(message => JSON.parse(String(message.content))).filter(value => value.kind === 'evidence');
+  assert.ok(bodies.length >= 5 && bodies.length <= 8, 'A capable model keeps enough contiguous pages for a document comparison, within the bounded working set.');
+  assert.ok(bodies.reduce((total, page) => total + Buffer.byteLength(page.content), 0) <= 64 * 1024);
+  assert.ok(Buffer.byteLength(JSON.stringify(projected)) < Buffer.byteLength(original) / 2,
+    `Most historical material is replaced by exact recovery references: ${Buffer.byteLength(JSON.stringify(projected))}/${Buffer.byteLength(original)} bytes.`);
+  const firstRetained = 30 - bodies.length;
+  assert.deepEqual(bodies.map(page => page.offset), Array.from({ length: bodies.length }, (_, index) => (firstRetained + index) * 8000));
   for (let index = 0; index < 30; index++) {
     assert.equal(projected.messages[index * 2 + 1], request.messages[index * 2 + 1]);
-    if (index >= 28) { assert.equal(projected.messages[index * 2 + 2], request.messages[index * 2 + 2]); continue; }
+    if (index >= firstRetained) { assert.equal(projected.messages[index * 2 + 2], request.messages[index * 2 + 2]); continue; }
     const page = JSON.parse(request.messages[index * 2 + 2]!.content as string);
     const reference = JSON.parse(projected.messages[index * 2 + 2]!.content as string);
     assert.equal(reference.kind, 'evidence_reference');

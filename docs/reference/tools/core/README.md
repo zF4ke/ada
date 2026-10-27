@@ -24,6 +24,7 @@ Open a schema for its full description and exact input contract.
 | [`read_file`](read_file.json) | Read a UTF-8 workspace file. |
 | [`read_skill`](read_skill.json) | Read a discovered skill or its UTF-8 reference file progressively. |
 | [`read_task_history`](read_task_history.json) | Read durable execution evidence for this task or an inherited source task, including results no longer in working context. |
+| [`read_web_sources`](read_web_sources.json) | Read up to eight independent HTTP(S) sources concurrently without launching a browser, executing page scripts, using cookies or account credentials. |
 | [`report_task_progress`](report_task_progress.json) | Send the owner a useful finding or interim answer in Messages while this task continues. |
 | [`revise_knowledge`](revise_knowledge.json) | Create or revise evidence-backed statements, relationships, experiences, or groups. |
 | [`run_shell`](run_shell.json) | Run Windows PowerShell 5.1 in this task workspace, initially with ErrorActionPreference Stop. |

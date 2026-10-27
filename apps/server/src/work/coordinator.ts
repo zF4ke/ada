@@ -25,7 +25,7 @@ import { validateConsolidation } from '../knowledge/consolidation.ts';
 import { prepareKnowledgeRevision } from '../knowledge/content.ts';
 import type { SemanticIndex } from '../knowledge/indexer.ts';
 import { delegationTools, delegationToolNames, validateDelegation } from './delegation.ts';
-import { browserToolNames } from './browser.ts';
+import { browserToolNames, recoverReleasedBrowserRead } from './browser.ts';
 import { ImageInspector, imageResult } from './images.ts';
 import { screenToolNames } from './screen.ts';
 import { toolkitToolNames } from '../toolkit/tools.ts';
@@ -134,10 +134,16 @@ export class WorkCoordinator extends EventEmitter {
   }
 
   async initialize() {
+    await this.persistence.importing('reconcileRawDeliveries');
     await this.persistence.work('recover');
     for (const attempt of await this.persistence.work('unsettledAttempts')) {
       const task = await this.persistence.work('task', attempt.taskId);
       if (!task) continue;
+      const browserRead = recoverReleasedBrowserRead(attempt);
+      if (browserRead) {
+        await this.persistence.work('observe', { id: randomUUID(), attemptId: attempt.id, outcome: browserRead.outcome, released: browserRead.released, result: browserRead.value });
+        continue;
+      }
       if (attempt.outcome === 'uncertain' && ['inspect_ada_plugins', 'manage_ada_plugins'].includes(attempt.adapter)) {
         const result = await this.tools.recoverPluginLibrary(attempt);
         if (result) await this.persistence.work('observe', { id: randomUUID(), attemptId: attempt.id, outcome: result.outcome, released: result.released, result: result.value });
@@ -437,6 +443,7 @@ export class WorkCoordinator extends EventEmitter {
     }
     const advanced = await this.persistence.work('advance', claim, status, state, reason);
     if (!retainNativeSession(advanced)) await this.models.releaseSession?.(claim.taskId);
+    if (advanced.status === 'completed' || advanced.status === 'failed') this.emit('terminal', advanced);
     if (advanced.status === 'completed') await this.wakeChildren();
     if ((advanced.status === 'completed' || advanced.status === 'failed') && advanced.purpose !== 'memory-review') await this.tools.notifyPluginTask('task-stop', { taskId: advanced.id, attemptId: randomUUID(), signal: AbortSignal.timeout(2000), authorize: async () => true }, { status: advanced.status, intent: advanced.intent });
     if (advanced.status === 'completed' || advanced.status === 'failed') await this.cleanBrowsers();
@@ -530,7 +537,7 @@ export class WorkCoordinator extends EventEmitter {
     const messages: ChatMessage[] = [{ role: 'system', content: taskInstructions(task.purpose) }, { role: 'user', content: task.goal }, ...(guidance ? [guidance] : []), ...contextHistoryForModel(history),
       ...(state.modelCorrection ? [{ role: 'system' as const, content: responseCorrection }, { role: 'user' as const, content: JSON.stringify({ modelResponseFailure: state.modelCorrection }) }] : []),
       { role: 'user', content: JSON.stringify(knowledgeForModel({ clock: { now: new Date().toISOString(), timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }, adaDevelopment: await this.tools.developmentContext(task.id), availableVisionModels: this.images?.available(task.model) ?? [], previousMemoryInsights, memoryReviewBudget, knowledge: current ? { activation } : { knowledgeOffer: offer, changedEvidence }, originalRequest: offer.source })) }];
-    const contextTools = knowledgeToolsForOffer(offer);
+    const contextTools = knowledgeToolsForOffer(current ? undefined : offer);
     const pluginCatalog = await this.tools.pluginCatalog(), pluginFamilies = await this.tools.pluginFamilies();
     const catalogIdentity = JSON.stringify(pluginCatalog.tools.map(entry => ({ name: entry.name, binding: entry.binding })));
     if (this.pluginCatalogs.has(task.id) && this.pluginCatalogs.get(task.id) !== catalogIdentity) await this.models.releaseSession?.(task.id);
@@ -699,7 +706,7 @@ export class WorkCoordinator extends EventEmitter {
         try { value = await this.persistence.work('history', task.id, proposal.arguments); await this.persistence.context('expose', claim, value); }
         catch (error) { value = { error: persistenceDetail(error, 'History could not be read.') }; }
         messages.push({ role: 'tool', tool_call_id: proposal.id, content: JSON.stringify(value) });
-        await this.advance(claim, 'ready', { version: 1, step: randomUUID(), stage: 'model', messages }); return;
+        await this.advance(claim, 'ready', { version: 1, step: randomUUID(), stage: 'model', messages, ...(state.offerId ? { offerId: state.offerId } : {}) }); return;
       }
       if (contextToolNames.has(proposal.name)) {
         let value: unknown, offerId = state.offerId;
@@ -892,7 +899,7 @@ export class WorkCoordinator extends EventEmitter {
             execution = { outcome: 'succeeded' as const, released: true, value };
           } else if (proposal.name === 'import_sources') {
             const value = await this.tools.importSources(this.persistence, claim, attempt.id, proposal.arguments, signal);
-            execution = { outcome: 'succeeded' as const, released: true, value };
+            execution = { outcome: 'error' in value ? 'failed' as const : 'succeeded' as const, released: true, value };
           } else if (proposal.name === 'import_external_thread') {
             let watermark: number | undefined;
             const value = await importExternalThread(this.persistence, proposal.arguments, signal, async () => {
@@ -908,12 +915,15 @@ export class WorkCoordinator extends EventEmitter {
             execution = await this.tools.extractDocument(this.persistence, proposal.arguments, signal, async () => {
               if (signal.aborted) return false;
               await this.persistence.work('markSent', claim, attempt!.id); return !signal.aborted;
-            }, proposal.name === 'render_document_page');
+            }, proposal.name === 'render_document_page', { claim, attemptId: attempt.id });
           } else if (proposal.name === 'import_image' || proposal.name === 'import_asset') {
             execution = await this.tools.importAsset(this.persistence, task.id, proposal.arguments, signal, async () => {
               if (signal.aborted) return false;
               await this.persistence.work('markSent', claim, attempt!.id); return !signal.aborted;
             }, proposal.name === 'import_image');
+          } else if (proposal.name === 'read_web_sources') {
+            await this.persistence.work('markSent', claim, attempt.id); signal.throwIfAborted();
+            execution = await this.tools.readWebSources(this.persistence, task.id, proposal.arguments, signal);
           } else if (diagnosticToolNames.has(proposal.name)) {
             await this.persistence.work('markSent', claim, attempt.id); signal.throwIfAborted();
             execution = { outcome: 'succeeded' as const, released: true, value: await readDiagnosticTool(this.persistence, proposal.name, proposal.arguments) };
@@ -997,7 +1007,7 @@ export class WorkCoordinator extends EventEmitter {
     } catch { /* Housekeeping must not interrupt the task's next step. */ }
   }
   private cleanCompletedChanges() {
-    if (this.closed || this.suspended || this.pumping || this.cleanup || !this.tools.cleanupChanges) return;
+    if (this.closed || this.suspended || this.pumping || this.cleanup || !this.tools.cleanupChanges || !this.tools.cleanupChangesDue()) return;
     this.cleanup = (async () => {
       const tasks = await this.persistence.work('maintenanceTasks');
       await this.tools.cleanupChanges(tasks, async id => {

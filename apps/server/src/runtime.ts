@@ -7,6 +7,7 @@ import { LocalTools } from './work/tools.ts';
 import { ImageInspector } from './work/images.ts';
 import { ConversationInterpreter } from './conversation/interpreter.ts';
 import { ConversationFollowThrough } from './conversation/follow-through.ts';
+import { connectTaskFollowThrough } from './conversation/follow-through-trigger.ts';
 import { ScreenTools } from './work/screen.ts';
 import { SharedScreen } from './work/shared-screen.ts';
 import { MemoryReviewScheduler } from './knowledge/review-scheduler.ts';
@@ -43,7 +44,7 @@ export async function startRuntime(persistence: Persistence, dataDirectory: stri
     const tools = new LocalTools(dataDirectory, undefined, undefined, new ScreenTools(undefined, undefined, sharedScreen), checkpoints).attachPlugins(plugins.plugins).attachPluginLibrary(plugins.libraryTools);
     work = new WorkCoordinator(persistence, models, tools, undefined, undefined, indexing, new ImageInspector(persistence, dataDirectory, models));
     work.on('fault', error => { taskFailure ??= { component: 'tasks', code: storageFailureCode(error) ?? 'task_scheduler_failed' }; changed(); });
-    work.on('change', () => { changed(); followThrough!.kick(); }); if (suspended) await work.suspend(); await work.initialize();
+    work.on('change', changed); connectTaskFollowThrough(work, followThrough); if (suspended) await work.suspend(); await work.initialize();
     models.on('configuration', () => {
       void work!.followSelectedReviewModel().catch(() => { /* The coordinator records and emits its storage fault. */ });
     });

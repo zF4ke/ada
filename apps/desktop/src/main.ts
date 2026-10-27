@@ -21,7 +21,8 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { ConversationClient } from './conversation.ts';
 import { LocalStateStore } from './local-state.ts';
-import { nextReminderNotifications } from './reminder-delivery.ts';
+import { ReminderDelivery } from './reminder-delivery.ts';
+import { showNativeNotice } from './native-notices.ts';
 import { ensureServer } from './connection.ts';
 import { registerManagement } from './management.ts';
 import { readInstallation } from './installation.ts';
@@ -166,6 +167,7 @@ async function main() {
   ipcMain.handle('ada:schedule-control', (event, command: import('../../../packages/protocol/src/schedules.ts').ScheduleControl) => { guard(event); return conversation.controlSchedule(command); });
   ipcMain.handle('ada:reminder-acknowledge', (event, id: string) => { guard(event); return conversation.acknowledgeReminder(id); });
   ipcMain.handle('ada:pending-reminders', (event, after?: number) => { guard(event); return conversation.pendingReminders(after); });
+  ipcMain.handle('ada:recent-reminders', (event, before?: number) => { guard(event); return conversation.recentReminders(before); });
   ipcMain.handle('ada:memory-insights', (event, after?: number) => { guard(event); return conversation.memoryInsights(after); });
   ipcMain.handle('ada:memory-insight-dismiss', (event, id: string) => { guard(event); return conversation.acknowledgeMemoryInsight(id); });
   ipcMain.handle('ada:knowledge-record', (event, id: string, revision?: string) => { guard(event); return conversation.knowledgeRecord(id, revision); });
@@ -280,16 +282,20 @@ async function main() {
   ipcMain.handle('ada:alert-settings-save', async (event, value: unknown) => { guard(event); const preferences = parseAlertPreferences(value); await local.change(state => ({ ...state, alertPreferences: preferences })); return preferences; });
   let reminderTimer: ReturnType<typeof setTimeout> | undefined;
   let remindersClosed = false;
+  const reminderDelivery = new ReminderDelivery(conversation, local, () => !remindersClosed && Notification.isSupported(), preferences => {
+    if (!view.isDestroyed()) view.webContents.send('ada:alert-sound', { sound: preferences.messageSound, volume: preferences.volume });
+  }, (reminder, failedAfterAdmission) => showNativeNotice(() => {
+    const notice = new Notification({ title: 'Ada reminder', body: reminder.text.slice(0, 180), silent: true, icon: join(__dirname, 'assets', 'ada.ico') });
+    notices.add(notice);
+    notice.on('close', () => notices.delete(notice));
+    notice.on('failed', () => notices.delete(notice));
+    notice.on('click', () => { navigation.navigate('conversation'); view.webContents.send('ada:latest-messages'); show(); });
+    return notice;
+  }, 10000, error => { void failedAfterAdmission(error).catch(alertFailure); }));
   const pollReminders = async () => {
     try {
       if (conversation.state().connection !== 'connected') return;
-      const fresh = await nextReminderNotifications(conversation, local);
-      for (const reminder of fresh) {
-        if (remindersClosed || !Notification.isSupported()) break;
-        const notice = new Notification({ title: 'Ada reminder', body: reminder.text.slice(0, 180), icon: join(__dirname, 'assets', 'ada.ico') });
-        notices.add(notice); notice.on('close', () => notices.delete(notice));
-        notice.on('click', () => { navigation.navigate('tasks'); show(); }); notice.show();
-      }
+      await reminderDelivery.poll();
       if (remindersClosed) return;
       const insights = await conversation.memoryInsights(0, 'notified');
       for (const insight of insights.items) {
@@ -299,7 +305,7 @@ async function main() {
         notices.add(notice); notice.on('close', () => notices.delete(notice));
         notice.on('click', () => { navigation.navigate('conversation'); show(); }); notice.show();
       }
-    } catch { /* Retained reminders retry when the selected server reconnects. */ }
+    } catch (error) { console.error('Reminder delivery could not complete.', error instanceof Error ? error.name : 'Unknown error'); }
     finally { if (!remindersClosed) reminderTimer = setTimeout(() => void pollReminders(), 2000); }
   };
   app.once('will-quit', () => { remindersClosed = true; clearTimeout(reminderTimer); });

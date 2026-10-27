@@ -29,6 +29,9 @@ for (const capacity of [undefined, 1048576]) test(`initial task offers use previ
     assert.deepEqual(candidate.requiredBy, ['record-0']);
     assert.deepEqual(candidate.lineage, candidates[index]!.lineage);
     assert.equal(candidate.record.validity.uncertainty, candidates[index]!.record.validity.uncertainty);
+    assert.equal(candidate.record.recordPreview, true);
+    assert.equal(candidate.record.passages, undefined); assert.equal(candidate.record.sourceInspection, undefined);
+    assert.deepEqual(candidate.record.retrieval, { tool: 'inspect_knowledge', recordId: `record-${index}`, revisionId: `revision-${index}` });
   }
   assert.equal(JSON.stringify(request), original, 'Canonical offers remain unchanged.');
 });

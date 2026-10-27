@@ -1,3 +1,4 @@
+import { dismissalPolicy } from '../../../../packages/protocol/src/dismissal.ts';
 import { useAlertSounds } from './sound-settings.tsx';
 import { PluginThemeProvider } from './plugin-theme.tsx';
 import { AttachmentChips, useAttachments } from './attachments.tsx';
@@ -10,6 +11,8 @@ import { Toolkit } from './toolkit.tsx';
 import { PinnedApplication } from './pinned.tsx';
 import { Memory } from './memory.tsx';
 import { MemoryInsights, useMemoryInsights } from './memory-insights.tsx';
+import { ReminderInbox, useReminderInbox } from './reminder-inbox.tsx';
+import { useLatestMessages } from './use-latest-messages.ts';
 import { ArtifactWindow } from './artifact.tsx';
 import { NavigationRail } from './navigation.tsx';
 import type { Destination } from '../../../../packages/protocol/src/navigation.ts';
@@ -27,7 +30,7 @@ import { Conversation } from './conversation.tsx';
 import { ContextIndicator } from './context-indicator.tsx';
 import { ScrollLoader } from './scroll-loader.tsx';
 import { DismissedMessages } from './dismissed-messages.tsx';
-import { conversationTaskAnswers, hasConversationMessages } from '../../../../packages/protocol/src/conversation-visibility.ts';
+import { conversationTaskAnswers, taskAnswerDismissed } from '../../../../packages/protocol/src/conversation-visibility.ts';
 import { StopReply } from './reply-control.tsx';
 import { KnowledgeInspector } from './knowledge.tsx';
 import { Panel } from './design-system/panel.tsx';
@@ -102,16 +105,21 @@ function App() {
   const ready = state !== undefined;
   const serverReady = state?.connection === 'connected';
   const memoryInsights = useMemoryInsights(serverReady, state?.connectionEpoch ?? 0);
+  const reminders = useReminderInbox(serverReady, state?.connectionEpoch ?? 0);
+  useLatestMessages(() => {
+    setShowDismissed(false); historyAnchor.current = null; follow.current = true;
+    scroll.current?.scrollTo({ top: scroll.current.scrollHeight });
+  }, reminders.refresh, () => setError('Could not load the latest messages. Try again.'));
   function dismissCurrentView() {
     if (destination === 'tasks' && !showDismissedTasks) void window.ada.dismissAllTasks().catch(() => setError('Could not dismiss tasks.'));
-    else if (destination === 'conversation' && !showDismissed && !memoryInsights.dismissing) void memoryInsights.dismissAll();
+    else if (destination === 'conversation' && !showDismissed && !memoryInsights.dismissing && !reminders.dismissing) void Promise.all([memoryInsights.dismissAll(), reminders.dismiss()]);
   }
   useEffect(() => window.ada.onShortcutAction(action => {
     if (action === 'share') screenSharing.toggle();
     else if (action === 'pin') void window.ada.setKeepOpen(!state?.local.keepOpen).catch(() => setError('Could not change the window setting.'));
     else if (action === 'expand') void expansion.change(!expansion.expanded).catch(() => setError('Could not resize Ada.'));
     else if (action === 'dismiss' && !document.querySelector('dialog[open]')) dismissCurrentView();
-  }), [screenSharing, state?.local.keepOpen, expansion, destination, showDismissed, showDismissedTasks, memoryInsights]);
+  }), [screenSharing, state?.local.keepOpen, expansion, destination, showDismissed, showDismissedTasks, memoryInsights, reminders]);
   useEffect(() => { if (ready && destination === 'conversation' && !modelsOpen && !screenSharing.open && !inspected) field.current?.focus(); }, [ready]);
   useEffect(() => {
     let alive = true;
@@ -127,20 +135,23 @@ function App() {
     return () => { alive = false; unsubscribe(); };
   }, []);
   const count = (state?.snapshot.messages.length ?? 0) + (state?.local.outbox.length ?? 0) + (state?.snapshot.handling?.reduce((sum, item) => sum + item.consequences.length, 0) ?? 0);
-  const dismissed = new Set(state?.local.dismissed ?? []);
+  const dismissible = state && dismissalPolicy(state.snapshot, state.local);
+  const dismissed = new Set((state?.local.dismissed ?? []).filter(id => !dismissible?.protectedInputIds.has(id)));
+  const hiddenTasks = (state?.local.dismissedTasks ?? []).filter(id => !dismissible?.protectedTaskIds.has(id));
   const dismissedTaskAnswers = new Set(state?.local.dismissedTaskAnswers ?? []);
-  const hasDismissibleMessages = memoryInsights.page.items.length > 0 || Boolean(state && hasConversationMessages(state.snapshot, dismissed, dismissedTaskAnswers));
-  const hasDismissibleTasks = Boolean(state?.snapshot.tasks?.some(task => task.purpose !== 'memory-review' && !state.local.dismissedTasks?.includes(task.id)));
+  const hasDismissibleMessages = reminders.page.items.length > 0 || memoryInsights.page.items.length > 0 || Boolean(state && (state.snapshot.messages.some(message => !dismissed.has(message.commandId) && dismissible!.input(message.commandId)) || conversationTaskAnswers(state.snapshot).some(task => !taskAnswerDismissed(task, dismissed, dismissedTaskAnswers) && (task.sourceCommandId ? dismissible!.input(task.sourceCommandId) : dismissible!.task(task)))));
+  const hasDismissibleTasks = Boolean(state?.snapshot.tasks?.some(task => !hiddenTasks.includes(task.id) && dismissible!.task(task, true)));
   const activeReply = state?.snapshot.handling?.find(item => ['pending', 'interpreting'].includes(item.status) && !item.deleted);
   const answerRevision = state ? conversationTaskAnswers(state.snapshot).map(task => `${task.id}/${task.revision}`).join(',') : '';
   const conversationRevision = `${(state?.snapshot.handling ?? []).map(item => `${item.commandId}/${item.revision}`).join(',')}/${answerRevision}`;
-  useContentSize(root, field, draft, `${count}/${dismissed.size}/${dismissedTaskAnswers.size}/${state?.snapshot.sequence ?? 0}`, screenSharing.open ? 'screen' : modelsOpen || destination === 'settings' ? 'models' : inspected ? 'knowledge' : destination === 'conversation' ? showDismissed ? 'history' : undefined : destination, Boolean(screenSharing.share), contextOpen);
+  useContentSize(root, field, draft, `${count}/${dismissed.size}/${dismissedTaskAnswers.size}/${reminders.page.items.length}/${state?.snapshot.sequence ?? 0}`, screenSharing.open ? 'screen' : modelsOpen || destination === 'settings' ? 'models' : inspected ? 'knowledge' : destination === 'conversation' ? showDismissed ? 'history' : undefined : destination, Boolean(screenSharing.share), contextOpen);
   const target = state?.snapshot.tasks?.find(task => task.id === state.local.draftTargetId);
   async function targetTask(id?: string) {
     try { await window.ada.targetTask(id); navigate('conversation'); field.current?.focus(); }
     catch { setError('Could not select that task. Try again.'); }
   }
-  useEffect(() => { if (follow.current) scroll.current?.scrollTo({ top: scroll.current.scrollHeight }); }, [count]);
+  const reminderRevision = reminders.page.items.map(item => item.id).join(',');
+  useEffect(() => { if (follow.current) scroll.current?.scrollTo({ top: scroll.current.scrollHeight }); }, [count, reminderRevision]);
   useEffect(() => {
     const view = scroll.current;
     const messages = view?.querySelector('.messages');
@@ -200,7 +211,7 @@ function App() {
       {target && <div className="task-target"><Icon name="reply" /><span>{target.goal}</span><IconButton icon="close" label="Clear task target" onClick={() => void targetTask()} /></div>}
       <ModelPicker settingsSelected={destination === 'settings'} onSettingsRequested={() => navigate('settings')} onSettingsClose={() => navigate('conversation')} autoHide={state?.local.autoHide !== false} openExpanded={Boolean(state?.local.openExpanded)} closeRevision={closeModels} connected={state?.connection === 'connected'} shortcut={state?.local.shortcut} onOpenChange={open => { setModelsOpen(open); if (open) { setInspected(undefined); screenSharing.close(); } }} trailing={<>{screenSharing.control}<IconButton icon="pin" className="pin-toggle" label={state?.local.keepOpen ? 'Unpin Ada' : 'Keep Ada on top'} aria-pressed={Boolean(state?.local.keepOpen)} onClick={() => {
         void window.ada.setKeepOpen(!state?.local.keepOpen).catch(() => setError('Could not change the window setting.'));
-      }} />{destination === 'conversation' && <IconButton icon="history" disabled={!showDismissed && dismissed.size === 0 && dismissedTaskAnswers.size === 0} label={showDismissed ? 'Show conversation' : 'Show dismissed messages'} aria-pressed={showDismissed} onClick={() => setShowDismissed(value => !value)} />}<IconButton className="window-expand-toggle" icon="expand" label={expansion.expanded ? 'Compact window' : 'Expand window'} aria-pressed={expansion.expanded} onClick={() => void expansion.change(!expansion.expanded).catch(() => setError('Could not resize Ada.'))} />{destination === 'conversation' && <IconButton icon="archive" label="Dismiss all messages" disabled={showDismissed || memoryInsights.dismissing || !hasDismissibleMessages} onClick={() => {
+      }} />{destination === 'conversation' && <IconButton icon="history" disabled={!showDismissed && dismissed.size === 0 && dismissedTaskAnswers.size === 0} label={showDismissed ? 'Show conversation' : 'Show dismissed messages'} aria-pressed={showDismissed} onClick={() => setShowDismissed(value => !value)} />}<IconButton className="window-expand-toggle" icon="expand" label={expansion.expanded ? 'Compact window' : 'Expand window'} aria-pressed={expansion.expanded} onClick={() => void expansion.change(!expansion.expanded).catch(() => setError('Could not resize Ada.'))} />{destination === 'conversation' && <IconButton icon="archive" label="Dismiss all messages" disabled={showDismissed || memoryInsights.dismissing || reminders.dismissing || !hasDismissibleMessages} onClick={() => {
         dismissCurrentView();
       }} />}{destination === 'tasks' && <IconButton icon="archive" label="Dismiss all tasks" disabled={showDismissedTasks || !hasDismissibleTasks} onClick={dismissCurrentView} />}</>} />
       {screenSharing.panel}
@@ -214,7 +225,7 @@ function App() {
       {!screenSharing.open && !modelsOpen && !inspected && destination !== 'conversation' && destination !== 'settings' && <Panel key={destination} className="destination-panel" role="region" aria-label={destination === 'devices' ? 'Devices' : destination === 'costs' ? 'Costs' : destination === 'recovery' ? 'Recovery' : destination === 'toolkit' ? 'Apps' : destination === 'memory' ? 'Memory' : 'Tasks'} onKeyDown={event => {
         if (event.key === 'Escape') { event.stopPropagation(); navigate('conversation'); field.current?.focus(); }
       }}>
-        {destination === 'devices' ? <DevicesView compact /> : destination === 'costs' ? <Costs ready={serverReady} connectionEpoch={state?.connectionEpoch ?? 0} /> : destination === 'recovery' ? <Recovery /> : destination === 'toolkit' ? state && <Toolkit state={state} /> : destination === 'memory' ? <Memory sequence={state?.snapshot.sequence ?? 0} ready={serverReady} connectionEpoch={state?.connectionEpoch ?? 0} /> : <TaskWorkspace tasks={state?.snapshot.tasks ?? []} controls={state?.local.controls} dismissedTasks={state?.local.dismissedTasks ?? []} dismissed={showDismissedTasks} onDismissed={setShowDismissedTasks} ready={serverReady} connectionEpoch={state?.connectionEpoch ?? 0} onTarget={id => void targetTask(id)} onDismiss={id => { void window.ada.dismissTask(id).catch(() => setError('Could not dismiss this task.')); }} />}
+        {destination === 'devices' ? <DevicesView compact /> : destination === 'costs' ? <Costs ready={serverReady} connectionEpoch={state?.connectionEpoch ?? 0} /> : destination === 'recovery' ? <Recovery /> : destination === 'toolkit' ? state && <Toolkit state={state} /> : destination === 'memory' ? <Memory sequence={state?.snapshot.sequence ?? 0} ready={serverReady} connectionEpoch={state?.connectionEpoch ?? 0} /> : <TaskWorkspace protectedIds={dismissible?.protectedTaskIds} tasks={state?.snapshot.tasks ?? []} controls={state?.local.controls} dismissedTasks={hiddenTasks} dismissed={showDismissedTasks} onDismissed={setShowDismissedTasks} ready={serverReady} connectionEpoch={state?.connectionEpoch ?? 0} onTarget={id => void targetTask(id)} onDismiss={id => { void window.ada.dismissTask(id).catch(() => setError('Could not dismiss this task.')); }} />}
       </Panel>}
     </AnimatePresence>
     <div className="conversation" hidden={screenSharing.open || modelsOpen || Boolean(inspected) || destination !== 'conversation'} ref={scroll} onScroll={() => {
@@ -238,10 +249,11 @@ function App() {
       </>}
       <ol className="messages" aria-label="Conversation">
         <MemoryInsights insights={memoryInsights} onInspect={reference => { inspect(reference.recordId); setInspectedRevision(reference.revisionId); }} />
-        {state && <Conversation controls={state.local.controls} snapshot={state.snapshot} dismissed={dismissed} dismissedTaskAnswers={dismissedTaskAnswers} onInspect={inspect} ready={state.connection === 'connected'} connectionEpoch={state.connectionEpoch}
+        {state && <Conversation controls={state.local.controls} pendingInputs={state.local.outbox} draft={draft} draftTargetId={state.local.draftTargetId} snapshot={state.snapshot} dismissed={dismissed} dismissedTaskAnswers={dismissedTaskAnswers} onInspect={inspect} ready={state.connection === 'connected'} connectionEpoch={state.connectionEpoch}
         onDismissTaskAnswer={id => { void window.ada.dismissTaskAnswer(id).catch(() => setError('Could not dismiss this answer. Try again.')); }} onDismiss={id => {
           void window.ada.dismissInput(id).catch(() => setError('Could not dismiss this input. Try again.'));
         }} />}
+        <ReminderInbox inbox={reminders} />
         {state?.local.outbox.filter(entry => !state.snapshot.messages.some(message => message.commandId === entry.command.commandId)).map(entry =>
           <MessageRow pending key={entry.command.commandId} metadata={entry.error ?? 'Waiting to send'}>{entry.command.content}<AttachmentChips items={entry.command.attachments} /></MessageRow>)}
       </ol>

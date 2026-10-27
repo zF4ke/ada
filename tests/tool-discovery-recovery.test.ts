@@ -24,7 +24,10 @@ for (const mode of ['run', 'pause', 'stop'] as const) test(`startup releases int
       request: { action: 'create', ...(adapter === 'calendar_write_event' ? { calendarId: 'primary', summary: 'Fixture', start: '2026-10-21', end: '2026-10-22' } : { taskListId: 'list', title: 'Fixture' }) }, resources: [{ key: 'google/calendar', mode: 'write' }] }, randomUUID()).attempt;
     if (mode !== 'run') store.work.apply({ kind: mode, commandId: randomUUID(), taskId: task.id, revision: store.work.task(task.id)!.revision });
     store.close(); store = new ConversationStore(path);
-    const persistence = { work: async (method: string, ...args: unknown[]) => Reflect.apply(Reflect.get(store.work, method), store.work, args) } as unknown as Persistence;
+    const persistence = {
+      work: async (method: string, ...args: unknown[]) => Reflect.apply(Reflect.get(store.work, method), store.work, args),
+      importing: async (method: string, ...args: unknown[]) => Reflect.apply(Reflect.get(store.importing, method), store.importing, args),
+    } as unknown as Persistence;
     const models = { invoke: async () => { throw new Error('Startup must not invoke a model.'); }, attempt: async () => undefined, cancel() {} };
     const tools = new LocalTools(directory);
     coordinator = new WorkCoordinator(persistence, models, tools);

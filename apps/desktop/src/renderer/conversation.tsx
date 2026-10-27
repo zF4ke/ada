@@ -1,3 +1,4 @@
+import { dismissalPolicy } from '../../../../packages/protocol/src/dismissal.ts';
 import { DismissibleItem } from './design-system/dismissible-item.tsx';
 import { AttachmentChips } from './attachments.tsx';
 import { DeliveredFile } from './delivered-files.tsx';
@@ -56,16 +57,19 @@ function HandlingError({ id, message, stopped = false }: { id: string; message?:
   return <li className={`handling-error ${stopped ? 'reply-stopped' : ''}`}><Icon name={stopped ? 'stop' : 'alert'} /><span role={stopped ? 'status' : 'alert'}>{stopped ? 'Reply stopped' : message}{error && <small>{error}</small>}</span><button className="text-button" disabled={retrying} onClick={() => void retry()}>Retry</button></li>;
 }
 
-export function Conversation({ snapshot, dismissed, dismissedTaskAnswers = new Set(), onDismiss, onDismissTaskAnswer, onInspect, history = false, onRestore, onRestoreTaskAnswer, controls, visibleLimit, onTotal, ready = true, connectionEpoch = 0 }: { controls?: LocalState['controls']; snapshot: Snapshot; dismissed: Set<string>; dismissedTaskAnswers?: Set<string>; onDismiss?(id: string): void; onDismissTaskAnswer?(id: string): void; onInspect(id: string): void; history?: boolean; onRestore?(id: string): void; onRestoreTaskAnswer?(id: string): void; visibleLimit?: number; onTotal?(count: number): void; ready?: boolean; connectionEpoch?: number }) {
+export function Conversation({ snapshot, dismissed, dismissedTaskAnswers = new Set(), onDismiss, onDismissTaskAnswer, onInspect, history = false, onRestore, onRestoreTaskAnswer, controls, pendingInputs = [], draft = '', draftTargetId, visibleLimit, onTotal, ready = true, connectionEpoch = 0 }: { controls?: LocalState['controls']; pendingInputs?: LocalState['outbox']; draft?: string; draftTargetId?: string; snapshot: Snapshot; dismissed: Set<string>; dismissedTaskAnswers?: Set<string>; onDismiss?(id: string): void; onDismissTaskAnswer?(id: string): void; onInspect(id: string): void; history?: boolean; onRestore?(id: string): void; onRestoreTaskAnswer?(id: string): void; visibleLimit?: number; onTotal?(count: number): void; ready?: boolean; connectionEpoch?: number }) {
   const reduced = useReducedMotion();
   const handlingById = useMemo(() => new Map(snapshot.handling?.map(item => [item.commandId, item])), [snapshot.handling]);
   const files = useMemo(() => (snapshot.tasks ?? []).filter(task => task.status === 'completed').flatMap(task => {
     const result = (task.continuation as { result?: { files?: { path: string }[] } } | null)?.result;
     return result?.files?.map(file => ({ taskId: task.id, path: file.path })) ?? [];
   }), [snapshot.tasks]);
+  const policy = dismissalPolicy(snapshot, { controls, outbox: pendingInputs, draft, draftTargetId });
+  const hiddenInputs = new Set([...dismissed].filter(id => !policy.protectedInputIds.has(id)));
+  const hiddenAnswers = new Set([...dismissedTaskAnswers].filter(id => !policy.protectedTaskIds.has(id)));
   const timeline: { sequence: number; node: React.ReactNode }[] = [];
   const legacySequence = (at: string) => (snapshot.messages.filter(message => message.receivedAt <= at).at(-1)?.sequence ?? 0) + .5;
-  snapshot.messages.filter(message => dismissed.has(message.commandId) === history).forEach(message => {
+  snapshot.messages.filter(message => hiddenInputs.has(message.commandId) === history).forEach(message => {
     const handling = handlingById.get(message.commandId);
     const relatedTaskIds = new Set([...(handling?.taskIds ?? []), ...(snapshot.tasks ?? []).filter(task => task.sourceCommandId === message.commandId).map(task => task.id)]);
     const relatedFiles = files.filter(file => relatedTaskIds.has(file.taskId));
@@ -95,7 +99,7 @@ export function Conversation({ snapshot, dismissed, dismissedTaskAnswers = new S
     });
     timeline.push({ sequence: message.sequence, node: <DismissibleItem key={message.commandId} data-command-id={message.commandId} className="conversation-turn">
       <ol className="turn-messages">
-      <MessageRow onDismiss={!history && onDismiss ? () => onDismiss(message.commandId) : undefined} onRestore={history && onRestore ? () => onRestore(message.commandId) : undefined} onInspect={() => onInspect(message.commandId)} metadata={<>
+      <MessageRow onDismiss={!history && onDismiss && policy.input(message.commandId) ? () => onDismiss(message.commandId) : undefined} onRestore={history && onRestore ? () => onRestore(message.commandId) : undefined} onInspect={() => onInspect(message.commandId)} metadata={<>
         <span className={`message-receipt-status receipt-${receipt.state}`} title={receipt.label}><span className="sr-only">{receipt.label}</span><Icon name={receipt.icon} /></span>
         <time dateTime={message.receivedAt}>{new Date(message.receivedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time>
       </>}>{message.content}<AttachmentChips items={message.attachments} /></MessageRow>
@@ -118,8 +122,9 @@ export function Conversation({ snapshot, dismissed, dismissedTaskAnswers = new S
     </ol></DismissibleItem> });
   });
   for (const task of conversationTaskAnswers(snapshot)) {
-    if (taskAnswerDismissed(task, dismissed, dismissedTaskAnswers) !== history) continue;
-    const action = task.sourceCommandId ? history ? onRestore : onDismiss : history ? onRestoreTaskAnswer : onDismissTaskAnswer;
+    if (taskAnswerDismissed(task, hiddenInputs, hiddenAnswers) !== history) continue;
+    const allowed = history || (task.sourceCommandId ? policy.input(task.sourceCommandId) : policy.task(task));
+    const action = !allowed ? undefined : task.sourceCommandId ? history ? onRestore : onDismiss : history ? onRestoreTaskAnswer : onDismissTaskAnswer;
     const identity = task.sourceCommandId ?? task.id;
     const state = task.continuation as { answerDelivery?: { sequence: number; at: string }; result?: { summary?: string; recall?: { receiptId: string }; files?: { path: string; hash: string; bytes: number }[] } } | null;
     timeline.push({ sequence: state?.answerDelivery?.sequence ?? legacySequence(task.updatedAt), node:

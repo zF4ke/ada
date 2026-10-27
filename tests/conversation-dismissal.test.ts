@@ -87,7 +87,7 @@ test('bulk dismissal acknowledges only selected findings and captures current in
     if (request.url?.startsWith('/v1/events?')) { events = response; response.writeHead(200, { 'Content-Type': 'text/event-stream' }); response.write(': connected\n\n'); return; }
     response.setHeader('Content-Type', 'application/json');
     if (request.url === '/v1/conversation/page') {
-      response.end(JSON.stringify({ version: 1, sequence: 1, messages: [{ kind: 'input.accepted', sequence: 1, commandId: inputId, receivedAt: new Date().toISOString(), content: 'Saved note.', handling: 'pending' }] })); return;
+      response.end(JSON.stringify({ version: 1, sequence: 1, messages: [{ kind: 'input.accepted', sequence: 1, commandId: inputId, receivedAt: new Date().toISOString(), content: 'Saved note.', handling: 'pending' }], handling: [{ commandId: inputId, revision: 1, status: 'handled', taskIds: [], consequences: [] }] })); return;
     }
     if (request.url === '/v1/knowledge/insights/ack') {
       let body = ''; for await (const chunk of request) body += chunk;
@@ -124,5 +124,59 @@ test('bulk dismissal acknowledges only selected findings and captures current in
     held?.end('{}'); await client.dispose(); events?.end(); server.closeAllConnections();
     await new Promise<void>(resolve => server.close(() => resolve()));
     await rm(directory, { recursive: true, force: true });
+  }
+});
+
+
+test('real client rejects active dismissal and rechecks resumed work after a bulk acknowledgment', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'Ada active dismissal '));
+  const now = new Date().toISOString();
+  const task = (status: Task['status'], extra: Partial<Task> = {}): Task => ({ id: randomUUID(), parentId: null, sourceCommandId: null,
+    goal: `${status} fixture`, status, intent: 'run', model: 'fixture', revision: 1, generation: null, dependencies: [], waitReason: null,
+    continuation: null, createdAt: now, updatedAt: now, ...extra });
+  const root = task('completed'), child = task('running', { parentId: root.id }), completed = task('completed'), stopped = task('stopped'), failed = task('failed'),
+    waiting = task('waiting', { intent: 'pause' }), recovering = task('recovering', { intent: 'stop' });
+  const tasks = [root, child, completed, stopped, failed, waiting, recovering];
+  const activeInput = randomUUID(), resumableInput = randomUUID(), pendingInput = randomUUID(), queuedInput = randomUUID(), laterInput = randomUUID();
+  completed.sourceCommandId = resumableInput;
+  const handling = (commandId: string, status: 'pending' | 'handled', taskIds: string[] = []) => ({ commandId, status, revision: 1, consequences: [], taskIds });
+  const messages = [activeInput, resumableInput, pendingInput, queuedInput].map((commandId, index) => ({ kind: 'input.accepted', sequence: index + 1, commandId, receivedAt: now, content: commandId, handling: 'pending' }));
+  let events: ServerResponse | undefined, held: ServerResponse | undefined;
+  const server = createServer((request, response) => {
+    if (request.url?.startsWith('/v1/events?')) { events = response; response.writeHead(200, { 'Content-Type': 'text/event-stream' }); response.write(': connected\n\n'); return; }
+    response.setHeader('Content-Type', 'application/json');
+    if (request.url === '/v1/conversation/page') { response.end(JSON.stringify({ version: 1, sequence: 4, messages, tasks,
+      handling: [handling(activeInput, 'handled', [root.id]), handling(resumableInput, 'handled', [completed.id]), handling(pendingInput, 'pending'), handling(queuedInput, 'handled')] })); return; }
+    if (request.url === '/v1/knowledge/insights/ack') { held = response; return; }
+    response.end('{}');
+  });
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  const local = new LocalStateStore(join(directory, 'input.json')); await local.load();
+  const port = (server.address() as import('node:net').AddressInfo).port;
+  const client = new ConversationClient(local, async () => ({ version: 1, port, token: 'fixture', instanceId: 'fixture', pid: process.pid }));
+  async function until(check: () => boolean) { for (let i = 0; !check(); i++) { assert.ok(i < 500, 'Expected dismissal fixture state.'); await new Promise(resolve => setTimeout(resolve, 5)); } }
+  try {
+    client.start(); await until(() => !!events && client.state().connection === 'connected');
+    await local.change(state => ({ ...state, outbox: [{ command: { version: 1, conversationId: 'main', commandId: queuedInput, content: 'Still queued.' } }] }));
+    for (const item of [root, child, waiting, recovering]) await assert.rejects(client.dismissTask(item.id), /Finish or stop/);
+    for (const id of [activeInput, pendingInput, queuedInput]) await assert.rejects(client.dismissInput(id), /in progress/);
+    const pending = client.dismissAllInputs([randomUUID()]); await until(() => !!held);
+    const resumed = { ...completed, status: 'running', revision: 2 };
+    events!.write(`data: ${JSON.stringify({ kind: 'task.changed', sequence: 5, task: resumed })}\n\n`);
+    events!.write(`data: ${JSON.stringify({ kind: 'task.changed', sequence: 6, task: { ...child, status: 'completed', revision: 2 } })}\n\n`);
+    events!.write(`data: ${JSON.stringify({ kind: 'input.accepted', sequence: 7, commandId: laterInput, receivedAt: now, content: 'New arrival.', handling: 'pending' })}\n\n`);
+    await until(() => client.state().snapshot.sequence === 7);
+    held!.end('{}'); held = undefined; await pending;
+    assert.deepEqual(local.read().dismissed ?? [], [], 'Bulk completion rechecks resumed work and preserves pending, queued and newly arrived input.');
+    assert.deepEqual(local.read().dismissedTaskAnswers, [failed.id], 'A parent answer protected at click time is not dismissed when its child finishes during acknowledgment.');
+    await client.dismissAllTasks();
+    assert.deepEqual(new Set(local.read().dismissedTasks), new Set([root.id, child.id, stopped.id]), 'Bulk dismissal preserves failed work and every ongoing task or ancestor.');
+    await client.dismissTask(failed.id);
+    assert.deepEqual(new Set(local.read().dismissedTasks), new Set([root.id, child.id, stopped.id, failed.id]), 'A failed terminal task can still be dismissed individually.');
+    assert.equal(client.state().snapshot.tasks?.find(task => task.id === completed.id)?.status, 'running');
+  } finally {
+    held?.end('{}'); await client.dispose(); events?.end(); server.closeAllConnections();
+    await new Promise<void>(resolve => server.close(() => resolve()));
+    assert.equal(join(directory, '..'), tmpdir()); await rm(directory, { recursive: true, force: true });
   }
 });

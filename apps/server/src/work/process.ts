@@ -14,6 +14,10 @@ export type ProcessOutcome = {
 type JobEvent = { kind: string; channel?: string; data?: string; exitCode?: number; cancelled?: boolean; released?: boolean; activeProcesses?: number; message?: string; desktop?: string };
 export type OwnedProcess = { ready: Promise<void>; done: Promise<ProcessOutcome>; snapshot(): ProcessOutcome; write(input: string): void; cancel(): void };
 
+function streamEnvironment(environment: Record<string, string>): Record<string, string> {
+  return Object.keys(environment).some(key => key.toLowerCase() === 'pythonioencoding') ? environment : { ...environment, PYTHONIOENCODING: 'utf-8' };
+}
+
 export function processEnvironment(directory?: string, runtimeDirectory = __dirname): Record<string, string> {
   const allowed = new Set(['systemroot', 'windir', 'systemdrive', 'comspec', 'path', 'pathext', 'temp', 'tmp', 'userprofile', 'appdata', 'localappdata', 'programfiles', 'programfiles(x86)', 'programdata']);
   const environment = Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => allowed.has(entry[0].toLowerCase()) && typeof entry[1] === 'string'));
@@ -30,7 +34,7 @@ export function processEnvironment(directory?: string, runtimeDirectory = __dirn
       environment[key] = [tools, join(tools, 'git', 'cmd'), environment[key] ?? ''].join(delimiter);
     }
   }
-  return environment;
+  return streamEnvironment(environment);
 }
 
 /** Owns only the launched process tree. A successful exit is not a verified task outcome. */
@@ -69,7 +73,7 @@ export class WindowsProcess {
     signal.addEventListener('abort', cancel, { once: true });
     // Serialize the full launch request as data. No shell parses helper arguments.
     child.stdin.write(JSON.stringify({ ...request, input: request.input?.toString('base64') ?? '',
-      job: `Local\\Ada.Work.${request.attempt}`, environment: request.environment ?? processEnvironment() }) + '\n');
+      job: `Local\\Ada.Work.${request.attempt}`, environment: streamEnvironment(request.environment ?? processEnvironment()) }) + '\n');
     child.stdout.setEncoding('utf8');
     child.stdout.on('data', (chunk: string) => {
       buffer += chunk;

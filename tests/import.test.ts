@@ -86,6 +86,67 @@ test('streaming import preserves source order, author, time and exact text witho
   } finally { await f.close(); }
 });
 
+test('journaled new raw imports stay searchable without forcing every active task to review them', async () => {
+  const f = await fixture(), other = randomUUID();
+  try {
+    await f.persistence.work('apply', { commandId: randomUUID(), kind: 'start', taskId: other, goal: 'Continue separate analysis.', model: 'fixture' });
+    await writeFile(join(f.files.root, request.path), Array.from({ length: 140 }, (_, i) => JSON.stringify(source(i))).join('\n'));
+    await f.importer.run(f.claim, await f.admit(), request, f.files, new AbortController().signal);
+    const db = new Database(f.path);
+    try {
+      assert.equal((db.prepare("SELECT count(*) AS n FROM knowledge_delivery WHERE state='pending'").get() as { n: number }).n, 0);
+      assert.equal((db.prepare('SELECT count(*) AS n FROM knowledge_search_record').get() as { n: number }).n, 140);
+      assert.equal((db.prepare('SELECT count(*) AS n FROM knowledge_review').get() as { n: number }).n, 140, 'Background digestion still receives every new original.');
+      db.prepare(`INSERT INTO knowledge_delivery(task_id,change_sequence)
+        SELECT t.task_id,r.change_sequence FROM task t CROSS JOIN source_import_item i JOIN knowledge_revision r USING(revision_id)
+        WHERE r.base_revision_id IS NULL`).run();
+    } finally { db.close(); }
+    assert.equal(await f.persistence.importing('reconcileRawDeliveries'), 280, 'Startup clears the obsolete raw import backlog.');
+    await writeFile(join(f.files.root, request.path), JSON.stringify({ ...source(0), text: 'Corrected original evidence.' }));
+    await f.importer.run(f.claim, await f.admit(), request, f.files, new AbortController().signal);
+    await f.persistence.knowledge('capture', { id: randomUUID(), causeId: randomUUID(), source: { kind: 'source', origin: 'owner', text: 'New owner guidance still interrupts active tasks.' } });
+    assert.equal(await f.persistence.importing('reconcileRawDeliveries'), 0);
+    const observer = new Database(f.path);
+    try { assert.equal((observer.prepare("SELECT count(*) AS n FROM knowledge_delivery WHERE state='pending'").get() as { n: number }).n, 4, 'Corrections and owner input remain pending for both active tasks.'); }
+    finally { observer.close(); }
+  } finally { await f.close(); }
+});
+
+test('a failed large import reports committed progress and an actionable source limit', async () => {
+  const f = await fixture(), tools = new LocalTools(f.directory);
+  try {
+    await writeFile(join(f.files.root, request.path), [...Array.from({ length: 64 }, (_, i) => source(i)), { id: 'oversized', text: 'x'.repeat(4_000_001) }].map(item => JSON.stringify(item)).join('\n'));
+    const result = await tools.importSources(f.persistence, f.claim, await f.admit(), request, new AbortController().signal);
+    assert.ok('error' in result); assert.match(result.error!, /\/text.*4000000/);
+    assert.equal(result.progress.ordinal, 64); assert.equal(result.progress.complete, false);
+    assert.equal(result.partial, true); assert.ok(result.progress.offset < result.progress.bytes);
+    assert.match(result.recovery, /Committed originals remain/);
+  } finally { await tools.close(); await f.close(); }
+});
+
+for (const origin of ['observation', 'owner', 'correction'] as const) test(`a concurrent ${origin} ${origin === 'observation' ? 'preserves' : 'interrupts'} a running bulk import`, async () => {
+  const f = await fixture();
+  try {
+    const original = await f.persistence.knowledge('capture', { id: randomUUID(), causeId: randomUUID(), source: { kind: 'source', origin: 'import', text: 'Original before the import.', external: { namespace: 'fixture/correctable', id: 'one' } } });
+    const execute = f.persistence.importing.bind(f.persistence); let injected = false;
+    const proxy = new Proxy(f.persistence, { get(target, key) {
+      if (key !== 'importing') { const value = Reflect.get(target, key); return typeof value === 'function' ? value.bind(target) : value; }
+      return async (...args: Parameters<typeof execute>) => {
+        const result = await Reflect.apply(execute, target, args);
+        if (args[0] === 'page' && !injected) {
+          injected = true;
+          await f.persistence.knowledge('capture', { id: randomUUID(), causeId: randomUUID(), source: { kind: 'source', origin: origin === 'correction' ? 'import' : origin, text: 'Concurrent evidence.', ...(origin === 'correction' ? { external: { namespace: 'fixture/correctable', id: 'one' } } : {}) }, ...(origin === 'correction' ? { baseRevisionId: original.revisionId } : {}) });
+        }
+        return result;
+      };
+    } });
+    await writeFile(join(f.files.root, request.path), Array.from({ length: 140 }, (_, i) => JSON.stringify(source(i))).join('\n'));
+    const importer = new SourceImporter(proxy, f.assets), run = importer.run(f.claim, await f.admit(), request, f.files, new AbortController().signal);
+    if (origin === 'observation') assert.equal((await run).progress.ordinal, 140);
+    else await assert.rejects(run, /context_stale/);
+  } finally { await f.close(); }
+});
+
 test('restart reconciles partial imports and resumes committed batches without duplicates', async () => {
   const f = await fixture(), controller = new AbortController();
   await writeFile(join(f.files.root, request.path), Array.from({ length: 150 }, (_, i) => JSON.stringify(source(i))).join('\n'));

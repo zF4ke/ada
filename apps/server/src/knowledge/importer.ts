@@ -3,11 +3,14 @@ import type { Persistence } from '../persistence.ts';
 import type { TaskClaim } from '../../../../packages/protocol/src/work.ts';
 import type { SourceContent } from '../../../../packages/protocol/src/knowledge.ts';
 import type { WorkspaceFiles } from '../work/files.ts';
-import type { ImportItem, ImportRequest } from './import-store.ts';
+import type { ImportItem, ImportRequest, ImportProgress } from './import-store.ts';
 import { KnowledgeAssets } from './assets.ts';
 import { validateSource } from './content.ts';
 
 const maximumLineBytes = 24_000_000;
+export class SourceImportFailure extends Error {
+  constructor(message: string, readonly progress: ImportProgress, cause: unknown) { super(message, { cause }); }
+}
 async function* lines(file: StoredReader, offset: number, signal: AbortSignal) {
   let parts: Buffer[] = [], length = 0, position = offset, start = offset;
   while (true) {
@@ -84,6 +87,9 @@ export class SourceImporter {
         if (end > progress.offset) await flush();
       }
       return { progress };
+    } catch (error) {
+      signal.throwIfAborted();
+      throw new SourceImportFailure(error instanceof Error ? error.message : 'The source import failed.', progress, error);
     } finally { await file.close(); }
   }
 }

@@ -19,10 +19,10 @@ export function taskToolGroups(messages: ChatMessage[]) {
 
 const evidenceContextTools = new Set(['read_task_history', 'inspect_knowledge', 'select_knowledge', 'search_knowledge',
   'read_skill', 'list_skills', 'self_change_contract', 'inspect_self_change', 'inspect_task_coordination', 'runtime_state']);
-export const recoveredEvidencePolicy = { maximumBodies: 4, maximumBytes: 16 * 1024, maximumWorkAge: 8 } as const;
+export const recoveredEvidencePolicy = { maximumBodies: 8, maximumBytes: 64 * 1024, maximumWorkAge: 8 } as const;
 
 /** A small working set keeps explicitly recovered evidence usable across context-only turns. */
-export function retainedTaskEvidence(messages: ChatMessage[]) {
+export function retainedTaskEvidence(messages: ChatMessage[], maximumBytes: number = recoveredEvidencePolicy.maximumBytes) {
   const { groups, workCount } = taskToolGroups(messages), retained = new Set<string>(), seen = new Set<string>();
   let size = 0;
   for (let index = messages.length - 1; index >= 0; index--) {
@@ -36,7 +36,7 @@ export function retainedTaskEvidence(messages: ChatMessage[]) {
     if (seen.has(key)) continue;
     seen.add(key);
     const bytes = Buffer.byteLength(value.content as string);
-    if (retained.size >= recoveredEvidencePolicy.maximumBodies || size + bytes > recoveredEvidencePolicy.maximumBytes) continue;
+    if (retained.size >= recoveredEvidencePolicy.maximumBodies || size + bytes > Math.min(maximumBytes, recoveredEvidencePolicy.maximumBytes)) continue;
     retained.add(id); size += bytes;
   }
   return retained;

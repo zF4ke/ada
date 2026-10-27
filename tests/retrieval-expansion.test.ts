@@ -45,7 +45,7 @@ test('a discovered relationship or group bridges to other members with qualifica
  }
 });
 
-test('selection tool schemas stay cacheable while persistence rejects invalid offer decisions', async () => {
+test('pending selection schemas constrain offered choices while execution schemas stay stable', async () => {
   const f = await fixture();
   try {
     capture(f.store, 'Retained source before the task.');
@@ -53,13 +53,19 @@ test('selection tool schemas stay cacheable while persistence rejects invalid of
     const claim = f.store.work.claim()!, first = f.store.context.offer(taskId, claim.revision);
     const decision = { offerId: first.id, selections: [], exclusions: [], reviews: [], gaps: [] };
     const schema = knowledgeToolsForOffer(first).find(tool => tool.function.name === 'select_knowledge')!.function.parameters;
-    assert.ok(new Ajv({ strict: false }).compile(schema)(decision));
+    const validate = new Ajv({ strict: false }).compile(schema);
+    assert.ok(validate(decision));
+    assert.equal(validate({ ...decision, offerId: randomUUID() }), false);
+    assert.equal(validate({ ...decision, selections: [{ recordId: randomUUID(), revisionId: randomUUID(), purpose: 'Unoffered source.' }] }), false);
+    assert.equal(validate({ ...decision, exclusions: [{ recordId: randomUUID(), reason: 'Unoffered source.' }] }), false);
     assert.throws(() => f.store.context.accept(taskId, { ...decision, offerId: randomUUID() }));
     assert.throws(() => f.store.context.accept(taskId, { ...decision, reviews: [{ sequence: first.candidates.memorySequence, disposition: 'irrelevant', reason: 'Invented record sequence.' }] }));
     capture(f.store, 'New correction after the initial offer.');
     const next = f.store.context.offer(taskId, claim.revision);
     assert.ok(next.changes.length > 0);
-    assert.deepEqual(knowledgeToolsForOffer(next), knowledgeToolsForOffer(first));
+    assert.notDeepEqual(knowledgeToolsForOffer(next), knowledgeToolsForOffer(first));
+    assert.deepEqual(knowledgeToolsForOffer(first), knowledgeToolsForOffer(first), 'Identical pending offers keep identical schemas.');
+    assert.deepEqual(knowledgeToolsForOffer(undefined), knowledgeToolsForOffer(undefined), 'Execution definitions contain no offer identity.');
     assert.throws(() => f.store.context.accept(taskId, { ...decision, offerId: next.id }));
     assert.throws(() => f.store.context.accept(taskId, { ...decision, offerId: next.id, reviews: next.changes.map(change => ({ sequence: change.sequence + 1000, disposition: 'applicable', reason: 'An unoffered sequence.' })) }));
     assert.ok(f.store.context.accept(taskId, { ...decision, offerId: next.id, reviews: next.changes.map(change => ({ sequence: change.sequence, disposition: 'applicable', reason: 'Read the changed evidence.' })) }).ready);

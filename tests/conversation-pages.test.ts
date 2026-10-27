@@ -13,6 +13,29 @@ import { ConversationStore } from '../apps/server/src/store.ts';
 import { mergeConversationPage, mergeEvent, type InputAcceptedEvent, type Snapshot } from '../packages/protocol/src/index.ts';
 import { parseModelRequest } from '../apps/server/src/models/request.ts';
 
+test('desktop paging restores unsafe old dismissals while preserving terminal history filters', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'Ada active pages ')), store = new ConversationStore(join(directory, 'ada.sqlite'));
+  try {
+    const add = (content: string) => store.accept({ version: 1 as const, conversationId: 'main' as const, commandId: randomUUID(), content });
+    const done = add('Finished note.');
+    const request = parseModelRequest({ id: randomUUID(), model: 'fixture', messages: [{ role: 'user', content: done.content }], tools: [] });
+    store.interpretation.prepare(done.commandId, request); store.interpretation.commit(done.commandId, request.id, []);
+    const active = add('Keep the source of ongoing work.');
+    const activeRequest = parseModelRequest({ id: randomUUID(), model: 'fixture', messages: [{ role: 'user', content: active.content }], tools: [] });
+    store.interpretation.prepare(active.commandId, activeRequest);
+    store.interpretation.commit(active.commandId, activeRequest.id, [{ kind: 'start', goal: 'Ongoing task', span: { start: 0, end: active.content.length, quote: active.content } }]);
+    const pending = add('Still waiting for interpretation.');
+    const excluded = [done.commandId, active.commandId, pending.commandId];
+    assert.deepEqual(store.snapshot({ limit: 100, excluded }).messages, [], 'Explicit generic exclusions retain their existing behavior.');
+    const page = store.snapshot({ limit: 100, excluded, preserveActive: true });
+    assert.deepEqual(page.messages.map(message => message.commandId), [active.commandId, pending.commandId]);
+    assert.deepEqual(store.snapshot({ limit: 100, included: excluded }).messages.map(message => message.commandId), excluded);
+    assert.throws(() => store.snapshot({ limit: 100, preserveActive: 'yes' as never }), /Invalid conversation page/);
+  } finally {
+    store.close(); await rm(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  }
+});
+
 test('dismissed search finds older input and reply text with bounded matching pages', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'Ada dismissed search ')), store = new ConversationStore(join(directory, 'ada.sqlite'));
   try {

@@ -117,6 +117,8 @@ const bridge: DesktopBridge = {
   controlSchedule: command => ipcRenderer.invoke('ada:schedule-control', command),
   acknowledgeReminder: id => ipcRenderer.invoke('ada:reminder-acknowledge', id),
   pendingReminders: after => ipcRenderer.invoke('ada:pending-reminders', after),
+  recentReminders: before => ipcRenderer.invoke('ada:recent-reminders', before),
+  onLatestMessages: listener => { const receive = () => listener(); ipcRenderer.on('ada:latest-messages', receive); return () => ipcRenderer.removeListener('ada:latest-messages', receive); },
   memoryInsights: after => ipcRenderer.invoke('ada:memory-insights', after),
   dismissMemoryInsight: id => ipcRenderer.invoke('ada:memory-insight-dismiss', id),
   knowledgeRecord: (id, revision) => ipcRenderer.invoke('ada:knowledge-record', id, revision),

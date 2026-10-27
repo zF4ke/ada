@@ -1,15 +1,12 @@
 import { Worker } from 'node:worker_threads';
 import { join } from 'node:path';
-import { createHash } from 'node:crypto';
 import type { Persistence } from '../persistence.ts';
 import { KnowledgeAssets } from '../knowledge/assets.ts';
 import type { ToolExecution } from './tools.ts';
+import type { KnowledgeChange } from '../../../../packages/protocol/src/knowledge.ts';
+import { documentIdentity as identity, documentPageChanges, type DocumentTextExtraction } from '../knowledge/document-pages.ts';
 
 type Extraction = { pages: { page: number; text: string }[]; totalPages: number; parser: string; error?: string; image?: Uint8Array; page?: number };
-function identity(parts: unknown[]) {
-  const hex = createHash('sha256').update(JSON.stringify(parts)).digest('hex');
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-a${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
-}
 async function parse(bytes: Buffer, firstPage: number, count: number, signal: AbortSignal, render = false): Promise<Extraction> {
   signal.throwIfAborted();
   const worker = new Worker(join(__dirname, 'document-worker.mjs'), { workerData: { bytes, firstPage, count, render },
@@ -28,7 +25,7 @@ async function parse(bytes: Buffer, firstPage: number, count: number, signal: Ab
 
 export async function extractDocument(persistence: Persistence, directory: string,
   args: { recordId: string; revisionId: string; firstPage: number; count: number }, signal: AbortSignal,
-  authorize: () => Promise<boolean>, render = false): Promise<ToolExecution> {
+  authorize: () => Promise<boolean>, render = false, retain?: (extracted: DocumentTextExtraction) => Promise<unknown>): Promise<ToolExecution> {
   const record = await persistence.knowledge('inspect', args.recordId, args.revisionId);
   if (record?.content.kind !== 'asset' || record.content.mediaType !== 'application/pdf') throw new Error('Choose an available retained PDF asset revision.');
   if (record.content.bytes > 100_000_000) throw new Error('Split PDFs larger than 100 MB into smaller documents before extraction.');
@@ -50,23 +47,27 @@ export async function extractDocument(persistence: Persistence, directory: strin
     return { outcome: 'succeeded', released: true, value: { recordId: image!.recordId, revisionId: image!.revisionId,
       page: args.firstPage, totalPages: extracted.totalPages, ...asset, next: 'Use inspect_image with an enabled vision model to read or inspect this page.' } };
   }
-  const pages = [];
-  for (const page of extracted.pages) {
+  const pages = [], changes: KnowledgeChange[] = [];
+  const previewCharacters = Math.floor(16_000 / Math.max(1, extracted.pages.length));
+  const prepared = documentPageChanges(record, extracted);
+  for (const [index, page] of extracted.pages.entries()) {
     signal.throwIfAborted();
-    if (!await authorize()) throw new Error('Stopped before retaining extracted text.');
-    if (!await persistence.knowledge('inspect', record.recordId, record.revisionId)) throw new Error('The document evidence is no longer available.');
-    const key = [record.recordId, record.revisionId, extracted.parser, 'text-v1', page.page], commandId = identity(['document-command', ...key]);
-    const [interpretation] = await persistence.knowledge('commit', { id: commandId, causeId: commandId, changes: [{
-      recordId: identity(['document-record', ...key]), revisionId: identity(['document-revision', ...key]), baseRevisionId: null,
-      content: { kind: 'statement', mode: 'inference', uncertainty: 'tentative',
-        text: `PDF text extraction, page ${page.page} of ${extracted.totalPages}. Parser: ${extracted.parser}. Reading order and character decoding may be imperfect. No OCR or visual interpretation.\n\n${page.text || '[No text extracted. This page may be blank, scanned, or use unsupported text encoding.]'}`,
-        scope: { mode: 'contextual', basis: 'inferred', description: `Extracted text from ${record.content.name}, page ${page.page}.`, entities: [record.recordId] } },
-      links: [{ recordId: record.recordId, revisionId: record.revisionId, role: 'derived_from' }],
-    }] });
-    pages.push({ page: page.page, recordId: interpretation!.recordId, revisionId: interpretation!.revisionId, characters: page.text.length,
+    const change = prepared[index]!, { recordId, revisionId } = change;
+    if (!retain && !await persistence.knowledge('inspect', recordId, revisionId)) changes.push(change);
+    pages.push({ page: page.page, recordId, revisionId, characters: page.text.length,
+      text: page.text.slice(0, previewCharacters), textTruncated: page.text.length > previewCharacters,
       coverage: page.text ? 'text-extracted' : 'needs-visual-review' });
   }
+  signal.throwIfAborted();
+  if (!await authorize()) throw new Error('Stopped before retaining extracted text.');
+  if (!await persistence.knowledge('inspect', record.recordId, record.revisionId)) throw new Error('The document evidence is no longer available.');
+  if (retain) await retain(extracted);
+  else if (changes.length) {
+    const commandId = identity(['document-pages-command', ...changes.map(change => change.revisionId)]);
+    await persistence.knowledge('commit', { id: commandId, causeId: commandId, changes });
+  }
   const last = extracted.pages.at(-1)!.page;
-  return { outcome: 'succeeded', released: true, value: { parser: extracted.parser, totalPages: extracted.totalPages, pages,
-    nextPage: last < extracted.totalPages ? last + 1 : null, visualCoverage: 'not-assessed' } };
+  return { outcome: 'succeeded', released: true, value: { parser: extracted.parser, source: { recordId: record.recordId, revisionId: record.revisionId }, totalPages: extracted.totalPages, pages,
+    nextPage: last < extracted.totalPages ? last + 1 : null, visualCoverage: 'not-assessed',
+    qualification: 'Mechanical text extraction. Reading order and character decoding may be imperfect. No OCR or visual interpretation. Inspect a page record for its complete text when textTruncated is true.' } };
 }

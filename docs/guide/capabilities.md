@@ -4,6 +4,8 @@
 
 Ask for the outcome. Ada discovers specialized tools when needed and records their results.
 
+For public research, Ada can search several queries and read several original pages or JSON endpoints together. It retains the responses and identifies unavailable data. Pages needing sign-in, interaction or rendering use the browser.
+
 ## Files and commands
 
 Ada has file reads, edits, patches, search and owned shell sessions. It can use `rg`, `Get-Content`, builds and tests on the server PC. The task workspace holds its scratch files and deliverables; Ada's source checkout is a separate location.

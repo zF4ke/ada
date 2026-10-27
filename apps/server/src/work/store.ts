@@ -429,7 +429,7 @@ export class WorkStore {
   }
   acknowledge(sequence: number) {
     if (!Number.isSafeInteger(sequence) || sequence < 0) invalid('Invalid event cursor.');
-    this.db.prepare("UPDATE pending_delivery SET acknowledged=1 WHERE destination='desktop' AND event_sequence<=?").run(sequence);
+    this.db.prepare("UPDATE pending_delivery SET acknowledged=1 WHERE acknowledged=0 AND destination='desktop' AND event_sequence<=?").run(sequence);
   }
   hold(commandId: string, taskId: string, revision: number) {
     return this.db.transaction(() => {

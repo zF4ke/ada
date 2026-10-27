@@ -30,7 +30,12 @@
 .task-children { padding-bottom: var(--space-3); }
 .task-children[data-indent=true] { margin-left: var(--space-4); border-left: 1px solid var(--border-divider); }
 .task-children-heading { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-3) var(--space-6); color: var(--text-muted); font-size: var(--text-status-size); }
-.task-children-heading > span:last-child { margin-left: auto; font-variant-numeric: tabular-nums; }
+.task-children-heading { width: 100%; border: 0; background: transparent; text-align: left; cursor: pointer; }
+.task-children-heading:hover { color: var(--text-primary); background: var(--surface-row-hover); }
+.task-children-heading > .task-children-count { margin-left: auto; font-variant-numeric: tabular-nums; }
+.task-children-chevron { transition: transform 160ms ease; }
+.task-children-heading[aria-expanded=false] .task-children-chevron { transform: rotate(-90deg); }
+@media (prefers-reduced-motion: reduce) { .task-children-chevron { transition: none; } }
 .task-children .task-row { background: transparent; }
 @media (max-width: 520px) { .task-row .disclosure-trigger { gap: var(--space-2); } .task-status { max-width: 92px; overflow: hidden; text-overflow: ellipsis; } }
 @media (prefers-reduced-motion: reduce) { .task-row .disclosure-trigger > .ui-icon:last-child { transition: none; } }

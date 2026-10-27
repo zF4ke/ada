@@ -1,0 +1,3 @@
+.reminder-message .task-answer-heading { gap: var(--space-2); }
+.reminder-time.receipt { padding-top: 0; margin-left: auto; white-space: nowrap; transition: opacity var(--motion-hover) ease; }
+.reminder-message:is(:hover, :focus-within) .reminder-time { opacity: 0; }

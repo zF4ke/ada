@@ -67,6 +67,9 @@ export function Icon({ name, className = '' }: { name: IconName; className?: str
 export function Spinner({ label, className = '' }: { label?: string; className?: string }) {
   return <span className={`ui-spinner ${className}`} role={label ? 'status' : undefined} aria-label={label} aria-hidden={label ? undefined : true}><svg viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="8" opacity=".22" /><path d="M12 4a8 8 0 0 1 8 8" /></svg></span>;
 }
+export function LoadingStatus({ children }: { children: React.ReactNode }) {
+  return <div className="ui-loading-status" role="status"><Spinner /><span>{children}</span></div>;
+}
 
 export function EmptyState({ icon, title, children, action }: { icon: IconName; title: string; children?: ReactNode; action?: ReactNode }) {
   return <div className="empty-state"><span className="empty-state-symbol"><Icon name={icon} /></span><h3>{title}</h3>{children && <p>{children}</p>}{action && <div className="empty-state-action">{action}</div>}</div>;

@@ -21,6 +21,23 @@ function select(offer: KnowledgeOffer): KnowledgeDecision {
     exclusions: [], reviews: offer.changes.map(change => ({ sequence: change.sequence, disposition: 'irrelevant', reason: 'The fixture establishes that this change is unrelated.' })), gaps: [] };
 }
 
+test('raw web response assets remain passive while corrections and interpretations require review', async () => {
+  const f = await fixture();
+  try {
+    const claim = start(f.store), activation = f.store.context.accept(claim.taskId, select(f.store.context.offer(claim.taskId, claim.revision)));
+    const observed = f.store.knowledge.capture({ id: randomUUID(), causeId: randomUUID(), source: { kind: 'source', origin: 'observation', text: 'Official source response.', external: { namespace: 'ada/web/fixture', id: randomUUID() } } });
+    const content = { kind: 'asset' as const, name: 'Original web response', mediaType: 'text/html', hash: 'a'.repeat(64), bytes: 100, purpose: 'Original bytes.' };
+    f.store.knowledge.registerAsset({ hash: content.hash, bytes: content.bytes, path: 'fixture/source.html' });
+    const links = [{ role: 'derived_from' as const, recordId: observed.recordId, revisionId: observed.revisionId }];
+    const asset = f.store.knowledge.commit({ id: randomUUID(), causeId: randomUUID(), changes: [{ recordId: randomUUID(), revisionId: randomUUID(), baseRevisionId: null, content, links }] })[0]!;
+    assert.doesNotThrow(() => f.store.context.assert(claim.taskId, activation.id));
+    assert.equal(f.store.context.offer(claim.taskId, claim.revision).changes.length, 0);
+    assert.ok(f.store.knowledge.inspect(asset.recordId), 'Original bytes remain retained and discoverable.');
+    f.store.knowledge.commit({ id: randomUUID(), causeId: randomUUID(), changes: [{ recordId: asset.recordId, revisionId: randomUUID(), baseRevisionId: asset.revisionId, content: { ...content, purpose: 'Corrected provenance.' }, links }] });
+    assert.throws(() => f.store.context.assert(claim.taskId, activation.id), /relevance review|changed/);
+  } finally { await f.close(); }
+});
+
 test('fresh screenshot provenance and its derived asset do not interrupt unrelated concurrent tasks', async t => {
   for (const origin of ['observation', 'import'] as const) await t.test(origin, async () => {
     const f = await fixture();

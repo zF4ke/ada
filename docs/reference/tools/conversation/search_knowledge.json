@@ -41,6 +41,18 @@
                   "maxLength": 1000
                 }
               },
+              "capturedAfter": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "description": "Inclusive UTC capture-time lower bound. Use an empty query to browse by capture time regardless of language. Capture time is not a deadline."
+              },
+              "capturedBefore": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "description": "Exclusive UTC capture-time upper bound. Does not restrict required supporting or correcting evidence."
+              },
               "directIds": {
                 "type": "array",
                 "maxItems": 128,

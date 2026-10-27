@@ -23,6 +23,7 @@ async function fixture() {
     }
     if (request.url === '/effect') { effects++; response.end('done'); return; }
     if (request.url === '/slow') return;
+    if (request.url === '/reset') { request.socket.destroy(); return; }
     if (request.url === '/binary') { response.setHeader('content-disposition', 'attachment; filename="sample.bin"'); response.setHeader('content-type', 'application/octet-stream'); response.end(Buffer.from([0, 255, 33])); return; }
     response.setHeader('content-type', 'text/html');
     if (request.url === '/download') { response.end('<title>Download</title><a href="/binary" download>Download sample</a>'); return; }
@@ -280,6 +281,17 @@ test('embedded documents expose scoped targets and dropdowns, and navigation rej
   } finally { await f.close(); }
 });
 
+test('failed source navigation is resumable without turning an observation failure into an unknown mutation', { timeout: 30000 }, async () => {
+  const f = await fixture();
+  try {
+    const result = await f.run('source-failure', 'browser_open', { url: `${f.url}/reset` });
+    assert.equal(result.outcome, 'failed'); assert.equal(result.released, true);
+    assert.equal((result.value as { navigationMayHaveOccurred: boolean }).navigationMayHaveOccurred, true);
+    const next = await f.run('source-failure', 'browser_open', { url: f.url });
+    assert.equal(next.outcome, 'succeeded', JSON.stringify(next.value));
+  } finally { await f.close(); }
+});
+
 test('Stop interrupts a dispatched navigation without claiming it had no effect', { timeout: 30000 }, async () => {
   const f = await fixture(), abort = new AbortController();
   try {
@@ -288,7 +300,7 @@ test('Stop interrupts a dispatched navigation without claiming it had no effect'
     const dispatched = new Promise<void>(resolve => { authorized = resolve; });
     const pending = f.run('one', 'browser_open', { url: `${f.url}/slow` }, abort.signal, async () => { authorized(); return true; });
     await dispatched; await new Promise(resolve => setTimeout(resolve, 50)); abort.abort();
-    const result = await pending; assert.equal(result.outcome, 'uncertain'); assert.equal(f.browsers[0]!.isConnected(), false);
+    const result = await pending; assert.equal(result.outcome, 'cancelled'); assert.equal((result.value as { navigationMayHaveOccurred: boolean }).navigationMayHaveOccurred, true); assert.equal(f.browsers[0]!.isConnected(), false);
   } finally { await f.close(); }
 });
 

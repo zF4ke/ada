@@ -69,6 +69,139 @@ async function fixture(respond: (request: Invocation, signal?: AbortSignal) => P
 }
 const start = (goal: string): TaskCommand => ({ commandId: randomUUID(), kind: 'start', taskId: randomUUID(), goal, model: 'fixture' });
 
+for (const intent of ['run', 'pause', 'stop'] as const) test(`restart releases an interrupted browser read while preserving ${intent} intent`, async () => {
+  const f = await fixture(async request => response(request, []));
+  await f.work.close();
+  let calls = 0;
+  const resumed = new WorkCoordinator(f.persistence, {
+    async invoke(raw: unknown) {
+      const request = raw as Invocation;
+      if (calls++ === 0) return response(request, [proposal('read_file', { path: 'evidence.txt' })]);
+      return response(request, [proposal('finish_task', { summary: 'Recovered the released source read.', files: [], evidence: [lastTool(request)!.operationId] })]);
+    },
+    async attempt() { return undefined; }, cancel() {}, async contextWindow() { return undefined; },
+  }, f.tools, 4, () => 5);
+  const faults: unknown[] = []; resumed.on('fault', error => faults.push(error));
+  try {
+    const command = start('Continue research after an interrupted source read.');
+    await mkdir(join(f.directory, 'workspaces', command.taskId), { recursive: true });
+    await writeFile(join(f.directory, 'workspaces', command.taskId, 'evidence.txt'), 'Retained fixture evidence.');
+    await f.persistence.work('apply', command);
+    const claim = (await f.persistence.work('claim'))!;
+    const { attempt } = await f.persistence.work('admit', claim, { id: randomUUID(), effectKey: randomUUID(), adapter: 'browser_open', request: { url: 'https://fixture.invalid/' }, resources: [] }, randomUUID());
+    await f.persistence.work('markSent', claim, attempt.id);
+    await f.persistence.work('observe', { id: randomUUID(), attemptId: attempt.id, outcome: 'uncertain', released: true, result: { error: 'Execution context was destroyed.' } });
+    if (intent !== 'run') {
+      const task = (await f.persistence.work('task', command.taskId))!;
+      await f.persistence.work('apply', { commandId: randomUUID(), kind: intent, taskId: task.id, revision: task.revision });
+    }
+    await resumed.initialize(); await resumed.refresh();
+    if (intent === 'run') {
+      try { await until(async () => (await f.persistence.work('task', command.taskId))?.status === 'completed'); }
+      catch (error) { const task = await f.persistence.work('task', command.taskId); throw new Error(JSON.stringify({ status: task?.status, waitReason: task?.waitReason, calls, faults: faults.map(String) }), { cause: error }); }
+    }
+    else await new Promise(resolve => setTimeout(resolve, 100));
+    const task = (await f.persistence.work('task', command.taskId))!;
+    assert.equal(task.intent, intent);
+    assert.equal(calls > 0, intent === 'run');
+    const retained = (await f.persistence.work('attempts', command.taskId)).find(item => item.id === attempt.id)!;
+    assert.equal(retained.outcome, 'failed'); assert.equal(retained.released, true);
+    assert.deepEqual(faults, []);
+  } finally { await resumed.close(); await f.close(); }
+});
+
+test('ordinary task steps do not repeatedly fetch lifecycle cleanup inventory', async t => {
+  let phase = 0;
+  const f = await fixture(async request => {
+    if (phase++ === 0) return response(request, [proposal('write_file', { path: 'sample.txt', text: 'Synthetic evidence.', expectedHash: null })]);
+    if (phase < 4) return response(request, [proposal('read_file', { path: 'sample.txt' })]);
+    return response(request, [proposal('finish_task', { summary: 'Read the sample.', files: [], evidence: [lastTool(request)!.operationId] })]);
+  });
+  try {
+    const requests = t.mock.method(f.persistence, 'work');
+    const command = start('Read a synthetic sample.'); await f.work.command(command);
+    await until(async () => (await f.persistence.work('task', command.taskId))?.status === 'completed');
+    await new Promise(resolve => setTimeout(resolve, 50));
+    assert.ok(requests.mock.calls.filter(call => call.arguments[0] === 'maintenanceTasks').length <= 1, 'The cleanup interval must be checked before loading lifecycle metadata.');
+  } finally { await f.close(); }
+});
+
+test('public source reads retain exact originals without interrupting the task with artifact reviews', async () => {
+  const server = createServer((_req, res) => { res.setHeader('Content-Type', 'text/html'); res.end('<html><main><h1>Official fixture</h1><p>Verified version 4.2.</p></main></html>'); });
+  await new Promise<void>(done => server.listen(0, '127.0.0.1', done));
+  const url = `http://127.0.0.1:${(server.address() as { port: number }).port}/source`;
+  let phase = 0; const sources: { recordId: string; revisionId: string }[] = [];
+  const f = await fixture(async request => {
+    if (phase++ > 0) {
+      const result = (lastTool(request)!.result.sources as { ok: boolean; text: string; retained: { source: { recordId: string; revisionId: string } } }[])[0]!; assert.equal(result.ok, true);
+      assert.match(result.text, /Verified version 4.2/); sources.push(result.retained.source);
+      const block = JSON.parse(request.messages.at(-1)!.content as string);
+      assert.equal(block.knowledge.knowledgeOffer, undefined, 'Raw response retention does not invalidate selected context.');
+    }
+    return response(request, phase < 3 ? [proposal('read_web_sources', { sources: [{ url }] })] : [proposal('finish_task', { summary: 'Verified the original source twice.', files: [], evidence: [lastTool(request)!.operationId] })]);
+  });
+  try {
+    const command = start('Verify a public source.'); await f.work.command(command);
+    await until(async () => (await f.persistence.work('task', command.taskId))?.status === 'completed');
+    assert.equal(sources.length, 2); assert.notEqual(sources[0]!.recordId, sources[1]!.recordId, 'Separate observations retain their retrieval times.');
+    for (const source of sources) {
+      const retained = await f.persistence.knowledge('inspect', source.recordId, source.revisionId);
+      assert.equal(retained?.content.kind, 'source'); assert.match(JSON.stringify(retained?.content), /Verified version 4.2/);
+    }
+    assert.deepEqual(f.faults, []);
+  } finally { await f.close(); server.closeAllConnections(); await new Promise<void>(done => server.close(() => done())); }
+});
+
+test('history paging preserves a pending knowledge offer until the model selects it', async () => {
+  const offers = new Set<string>(); let operationId = '', pages = 0, calls = 0, last = '';
+  const f = await fixture(async request => {
+    calls++; last = String(request.messages.filter(message => message.role === 'tool').at(-1)?.content).slice(0, 400);
+    const offer = JSON.parse(String(request.messages.at(-1)!.content)).knowledge.knowledgeOffer as KnowledgeOffer | undefined;
+    if (offer) {
+      offers.add(offer.id);
+      const prior = request.messages.filter(message => message.role === 'tool').at(-1);
+      const page = prior ? JSON.parse(String(prior.content)) : undefined;
+      if (page?.kind === 'evidence') pages++;
+      if (!page || page.kind !== 'evidence' || page.nextOffset !== null) return response(request, [proposal('read_task_history', { operationId, offset: page?.nextOffset ?? 0, ...(page?.hash ? { hash: page.hash } : {}) })]);
+      return response(request, [proposal('select_knowledge', { offerId: offer.id, selections: [], exclusions: [...offer.candidates.guidance, ...offer.candidates.candidates].map(item => ({ recordId: item.record.recordId, reason: 'Unrelated fixture context.' })), reviews: offer.changes.map(item => ({ sequence: item.sequence, disposition: 'irrelevant', reason: 'Unrelated fixture context.' })), gaps: [] })]);
+    }
+    return response(request, [proposal('finish_task', { summary: 'Read the retained observation.', files: [], evidence: [operationId] })]);
+  });
+  try {
+    await f.persistence.knowledge('capture', { id: randomUUID(), causeId: randomUUID(), source: { kind: 'source', origin: 'owner', text: 'Retained observation fixture context.' } });
+    const command = start('Read the retained observation fixture.'); await f.persistence.work('apply', command);
+    const claim = (await f.persistence.work('claim'))!;
+    const { attempt } = await f.persistence.work('admit', claim, { id: randomUUID(), effectKey: randomUUID(), adapter: 'read_file', request: { path: 'observed.txt' }, resources: [] }, randomUUID()); operationId = attempt.operationId;
+    await f.persistence.work('markSent', claim, attempt.id);
+    await f.persistence.work('observe', { id: randomUUID(), attemptId: attempt.id, outcome: 'succeeded', released: true, result: { text: 'x'.repeat(21000) } });
+    await f.persistence.work('abandon', claim); await f.work.refresh();
+    try { await until(async () => (await f.persistence.work('task', command.taskId))?.status === 'completed'); }
+    catch (error) { const task = await f.persistence.work('task', command.taskId); throw new Error(JSON.stringify({ status: task?.status, reason: task?.waitReason, offers: [...offers], pages, calls, last, faults: f.faults.map(String) }), { cause: error }); }
+    assert.equal(pages, 3); assert.equal(offers.size, 1, 'A read-only history page must not manufacture a fresh context offer.'); assert.deepEqual(f.faults, []);
+  } finally { await f.close(); }
+});
+
+test('a failed source read reaches the model and a different source can finish the task', { timeout: 30000 }, async () => {
+  const server = createServer((request, reply) => { if (request.url === '/reset') { request.socket.destroy(); return; } reply.setHeader('Content-Type', 'text/html'); reply.end('<title>Source</title><main>The sample result is 42.</main>'); });
+  await new Promise<void>(done => server.listen(0, '127.0.0.1', done)); const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  let observedFailure = false;
+  const browsers = new BrowserTools(async () => chromium.launch({ channel: 'msedge', headless: true }));
+  const f = await fixture(async request => {
+    if (!request.tools?.some(tool => tool.function.name === 'browser_open')) return response(request, [proposal('discover_tools', { families: ['browser'] })]);
+    const last = lastTool(request);
+    if (last?.result.code === 'browser_read_failed') { observedFailure = true; return response(request, [proposal('browser_open', { url: base + '/good' })]); }
+    if (last?.result.retained) return response(request, [proposal('finish_task', { summary: 'The sample result is 42.', files: [], evidence: [last.operationId] })]);
+    return response(request, [proposal('browser_open', { url: base + '/reset' })]);
+  }, undefined, undefined, browsers);
+  try {
+    const command = start('Read the sample result from a source.'); await f.work.command(command);
+    await until(async () => (await f.persistence.work('task', command.taskId))?.status === 'completed', 20000);
+    assert.equal(observedFailure, true); assert.deepEqual(f.faults, []);
+    const attempts = await f.persistence.work('attempts', command.taskId); assert.equal(attempts.filter(a => a.adapter === 'browser_open').length, 2);
+    assert.ok(attempts.every(a => a.outcome !== 'uncertain'));
+  } finally { await f.close(); server.closeAllConnections(); await new Promise<void>(done => server.close(() => done())); }
+});
+
 test('a completed-task follow-up reaches the model with retained context and never replays its actions',async()=>{
  let inherited=false,finishes=0;
  const f=await fixture(async request=>{
@@ -174,6 +307,7 @@ test('idle maintenance receives completed tasks and authorizes only released com
   try {
     const requests = t.mock.method(f.persistence, 'work');
     let inspected = false, loadedHistory = false;
+    f.tools.cleanupChangesDue = () => true;
     f.tools.cleanupChanges = async (tasks, authorize) => {
       const completed = tasks.find(task => task.status === 'completed');
       if (completed) {
@@ -195,6 +329,7 @@ test('routine maintenance receives lifecycle metadata without retained model his
   const f = await fixture(async request => response(request, [proposal('finish_task', { summary: 'Finished', files: [], evidence: [] })]));
   let observed: unknown[] = [];
   try {
+    f.tools.cleanupChangesDue = () => true;
     f.tools.cleanupChanges = async tasks => {
       if (tasks.some(task => task.status === 'completed')) observed = tasks;
       return { removed: [], skipped: [], errors: [] };
@@ -261,6 +396,7 @@ test('maintenance can clean a completed task while unrelated inference remains a
   });
   const active = start('Keep unrelated inference active.');
   try {
+    f.tools.cleanupChangesDue = () => true;
     f.tools.cleanupChanges = async (tasks, authorize) => {
       const completed = tasks.find(task => task.status === 'completed');
       if (completed && entered) {
@@ -293,6 +429,7 @@ test('maintenance leases only its task and owner resume revokes removal authoriz
     await f.persistence.work('apply', leased);
     const ready = (await f.persistence.work('task', leased.taskId))!;
     await f.persistence.work('apply', { kind: 'pause', taskId: ready.id, revision: ready.revision, commandId: randomUUID() });
+    f.tools.cleanupChangesDue = () => true;
     f.tools.cleanupChanges = async (_tasks, authorize) => {
       if (!held) {
         held = true;
@@ -319,6 +456,7 @@ for (const boundary of ['suspend', 'close'] as const) test(`${boundary} waits fo
   try {
     let entered = false, completed = false;
     const pending = new Promise<void>(resolve => { release = resolve; });
+    f.tools.cleanupChangesDue = () => true;
     f.tools.cleanupChanges = async () => { entered = true; await pending; return { removed: [], skipped: [], errors: [] }; };
     await f.work.refresh();
     await until(async () => entered);
@@ -1627,7 +1765,7 @@ test('invalid knowledge selections get useful feedback and a fresh offer before 
     }
     if (calls === 2) {
       assert.ok(offer); assert.notEqual(offer.id, firstOffer);
-      assert.match(String(request.messages.filter(m => m.role === 'tool').at(-1)?.content), /Selected knowledge changed or is unavailable/);
+      assert.match(String(request.messages.filter(m => m.role === 'tool').at(-1)?.content), /outside this offer's candidates/);
       return response(request, [proposal('select_knowledge', { offerId: offer.id, selections: [],
         exclusions: [...offer.candidates.guidance, ...offer.candidates.candidates].map(c => ({ recordId: c.record.recordId, reason: 'Unrelated fixture.' })),
         reviews: offer.changes.map(c => ({ sequence: c.sequence, disposition: 'irrelevant', reason: 'Unrelated fixture.' })), gaps: [] })]);

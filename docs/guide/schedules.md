@@ -28,4 +28,8 @@ Each occurrence has a durable receipt to prevent duplicate tasks after retries o
 
 ## Notifications
 
-The desktop sends each new reminder to Windows once on that PC. Notification delivery can fail, so the retained reminder also stays in Tasks until dismissed. Use history for finished and cancelled schedules.
+While the desktop client runs, including when hidden in the tray, Ada sends reminders as Windows notifications. Clicking one opens Messages. Reminders also stay in Messages and Tasks > Scheduled until dismissed. Messages shows the latest reminders after the current conversation, with their due date and local time. Scroll up to load earlier reminders. Dismiss removes that occurrence; it does not cancel a recurring schedule.
+
+Reminders use the Ada messages notification switch, sound, mute and volume settings. Windows controls whether banners appear. Ada retains known notification failures and makes up to three delivery attempts without repeating the sound. An interrupted, uncertain native attempt is not replayed unless Windows later reports an explicit failure.
+
+If the desktop client is fully quit, the server retains due reminders and the client catches up when it next starts. Ada cannot show a Windows notification while its desktop client is stopped. Use history for finished and cancelled schedules.

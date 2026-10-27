@@ -1,12 +1,13 @@
 import { _electron as electron } from 'playwright';
 import { build } from 'esbuild';
 import { createRequire } from 'node:module';
-import { mkdtemp, mkdir, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve, dirname, basename } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { requireDesktopEntry } from './desktop-preflight.mjs';
+import { backgroundDesktop } from './background-desktop.mjs';
 
 await requireDesktopEntry();
 const artifacts = resolve('artifacts/schedules'); await mkdir(artifacts, { recursive: true });
@@ -23,10 +24,13 @@ const create = (text, localTime, recurrence) => persistence.schedules('create', 
 await create('Review the quarterly report.', '2099-09-30T10:00:00', { frequency: 'monthly', interval: 1 });
 await create('A reminder that survived a missed time.', '2020-09-30T10:00:00');
 await persistence.close();
+await mkdir(join(data, 'desktop'), { recursive: true });
+await writeFile(join(data, 'desktop', 'input.json'), JSON.stringify({ version: 1, draft: '', outbox: [], alertPreferences: { muted: true, volume: 0, tasks: false, messages: false, taskSound: 'none', messageSound: 'none' } }));
 const env = { ...process.env, ADA_DATA_DIR: data, ADA_NODE_PATH: process.execPath }; delete env.ELECTRON_RUN_AS_NODE;
-const desktop = await electron.launch({ executablePath: resolve('node_modules/electron/dist/electron.exe'), args: [resolve('dist/desktop/main.cjs')], env, timeout: 30000 });
+const desktop = await electron.launch({ executablePath: resolve('node_modules/electron/dist/electron.exe'), args: [resolve('dist/desktop/main.cjs'), '--background', '--mute-audio', '--disable-features=CalculateNativeWinOcclusion', '--disable-backgrounding-occluded-windows'], env, timeout: 30000 });
 try {
   await desktop.firstWindow();
+  await backgroundDesktop(desktop);
   const deadline = Date.now() + 30000;
   while (!desktop.windows().some(page => page.url() === 'ada://app/index.html')) { assert.ok(Date.now() < deadline); await new Promise(resolveWait => setTimeout(resolveWait, 50)); }
   const page = desktop.windows().find(page => page.url() === 'ada://app/index.html');
@@ -34,6 +38,7 @@ try {
   await page.waitForFunction(async () => (await window.ada.state()).connection === 'connected');
   await page.getByRole('button', { name: 'Keep Ada on top', exact: true }).click();
   await page.evaluate(() => window.ada.navigate('tasks'));
+  await page.getByRole('tab', { name: 'Scheduled', exact: true }).click();
   await page.getByRole('heading', { name: /^Scheduled/ }).waitFor();
   assert.equal(await page.getByRole('button', { name: /^Scheduled/ }).count(), 0);
   await page.getByText('Review the quarterly report.', { exact: true }).waitFor();

@@ -34,6 +34,8 @@ Ada and plugin updates appear quietly in **Recovery**. Review and apply them the
 
 - <img src="docs/images/feature-icons/tasks.svg" width="20" height="20" alt="" align="absmiddle" /> **Work on several things.** Let independent tasks continue while you talk. Inspect their progress, steer them and stop them from chat. [Tasks](docs/guide/work.md).
 
+- <img src="docs/images/feature-icons/calendar.svg" width="20" height="20" alt="" align="absmiddle" /> **Remember at the right time.** Set reminders that notify you and stay in Messages until dismissed. [Reminders and schedules](docs/guide/schedules.md).
+
 - <img src="docs/images/feature-icons/computer.svg" width="20" height="20" alt="" align="absmiddle" /> **Use your apps.** Ask Ada to inspect and operate an app. Background support varies; necessary foreground steps can briefly use your input. [Computer use and background workspaces](docs/guide/background-workspace.md).
 
 - <img src="docs/images/feature-icons/screen.svg" width="20" height="20" alt="" align="absmiddle" /> **Talk about your screen.** Share a window or display and ask about what you see. Sharing alone makes no model calls and captures no audio. [Screen sharing](docs/guide/capabilities.md#screensharing-versus-computer-use).

@@ -250,15 +250,23 @@ export class KnowledgeStore {
         qualification: 'Linked outcomes and feedback describe experience in their recorded context. Shared members and repeated summaries do not establish competence or transfer to another task.' };
     })();
   }
-  inspectPassage(recordId: string, revisionId?: string, start = 0, end?: number) {
+  inspectPassage(recordId: string, revisionId?: string, start?: number, end?: number) {
     const record = this.inspect(recordId, revisionId); if (!record) return undefined;
-    if (record.content.kind !== 'source') return record;
+    if (record.content.kind !== 'source' && record.content.kind !== 'statement') return record;
     const text = record.content.text;
-    let through = end ?? Math.min(text.length, start + 12_000);
+    if (record.content.kind === 'statement' && start === undefined && end === undefined && text.length <= 12_000) return record;
+    if (start === undefined) start = 0;
+    let through = end === undefined ? Math.min(text.length, start + 12_000) : Math.min(text.length, end);
     if (end === undefined && through > 0 && through < text.length && /[\uDC00-\uDFFF]/.test(text[through]!) && /[\uD800-\uDBFF]/.test(text[through - 1]!)) through--;
-    if (!Number.isSafeInteger(start) || !Number.isSafeInteger(through) || start < 0 || through < start || through > text.length || through - start > 64_000 ||
-      [start, through].some(position => position > 0 && position < text.length && /[\uDC00-\uDFFF]/.test(text[position]!) && /[\uD800-\uDBFF]/.test(text[position - 1]!))) invalid(`Invalid source passage offsets. This source has ${text.length} UTF-16 units. Use 0 <= start <= end <= ${text.length}, at most 64000 units per read, and do not split a surrogate pair. Omit end to read the next available passage.`);
-    return { ...record, content: { ...record.content, text: '' }, sourceTextOmitted: true,
+    if (!Number.isSafeInteger(start) || end !== undefined && !Number.isSafeInteger(end) || !Number.isSafeInteger(through) || start < 0 || through < start || through > text.length || through - start > 64_000 ||
+      [start, through].some(position => position > 0 && position < text.length && /[\uDC00-\uDFFF]/.test(text[position]!) && /[\uD800-\uDBFF]/.test(text[position - 1]!))) invalid(`Invalid ${record.content.kind === 'source' ? 'source' : 'record'} passage offsets. This ${record.content.kind === 'source' ? 'source' : 'record'} has ${text.length} UTF-16 units. Use 0 <= start <= ${text.length} and start <= end, at most 64000 available units per read, and do not split a surrogate pair. An end beyond the text is clamped to its length. Omit end to read the next available passage.`);
+    let contextEnd = Math.min(text.length, 512);
+    if (contextEnd < text.length && /[\uDC00-\uDFFF]/.test(text[contextEnd]!) && /[\uD800-\uDBFF]/.test(text[contextEnd - 1]!)) contextEnd--;
+    return { ...record, content: { ...record.content, text: '' },
+      ...(record.content.kind === 'source' ? { sourceTextOmitted: true } : { textOmitted: true, textHash: hash(text),
+        textContext: { recordId, revisionId: record.revisionId, start: 0, end: contextEnd, text: text.slice(0, contextEnd),
+          totalLength: text.length, complete: contextEnd === text.length, offsetUnit: 'utf16' as const },
+        qualification: 'This is text from a derived record. Its recorded origin, scope, uncertainty and links still apply. The opening context is an excerpt from the same revision; inspect linked originals for source evidence.' }),
       passages: [{ recordId, revisionId: record.revisionId, start, end: through, text: text.slice(start, through), totalLength: text.length,
         complete: start === 0 && through === text.length, offsetUnit: 'utf16' as const }], nextOffset: through < text.length ? through : null };
   }
@@ -327,7 +335,7 @@ export class KnowledgeStore {
     const identity = this.statements.prepare('SELECT record_id AS id FROM source_identity WHERE namespace=? AND external_id=?').get(namespace, id) as { id: string } | undefined;
     return identity ? this.inspect(identity.id) : undefined;
   }
-  capture(request: SourceCapture) {
+  capture(request: SourceCapture, options: { passiveNewImport?: boolean } = {}) {
     const source = request.source;
     validateSource(source);
     if (!validId(request.causeId)) invalid('Invalid source cause identity.');
@@ -348,10 +356,11 @@ export class KnowledgeStore {
         VALUES(?,?,?,?,?,?,?,'current',?,?)`).run(revisionId, recordId, (this.statements.prepare('SELECT coalesce(max(revision_number),0)+1 AS n FROM knowledge_revision WHERE record_id=?').get(recordId) as { n: number }).n, previous?.revisionId ?? null, sequence, this.payload(text, 'text/plain'), origin, now, JSON.stringify(metadata));
       this.statements.prepare('UPDATE knowledge_record SET current_revision_id=? WHERE record_id=?').run(revisionId, recordId);
       if (source.external && !identity) this.statements.prepare('INSERT INTO source_identity VALUES(?,?,?)').run(source.external.namespace, source.external.id, recordId);
-      // Fresh observations and tool image provenance are passive evidence.
+      // Fresh observations and journaled raw imports are passive evidence.
       // Retain them without cancelling every parallel activation. Revisions,
       // owner requests, ordinary imports and interpretations still need review.
-      this.publish(sequence, recordId, revisionId, source.origin !== 'owner', !passiveArtifactSource(source) || Boolean(previous));
+      this.publish(sequence, recordId, revisionId, source.origin !== 'owner',
+        Boolean(previous) || !(passiveArtifactSource(source) || options.passiveNewImport && source.origin === 'import'));
       return [this.inspect(recordId)!];
     })[0]!;
   }
@@ -419,14 +428,15 @@ export class KnowledgeStore {
           SELECT target_revision_id FROM knowledge_link WHERE owner_revision_id=? AND role='derived_from'
           UNION SELECT l.target_revision_id FROM knowledge_link l JOIN ancestors a ON l.owner_revision_id=a.id WHERE l.role='derived_from'
         ) SELECT 1 FROM ancestors WHERE id=?`).get(change.revisionId, change.revisionId)) invalid('Derived evidence cannot be circular.');
-        // Fresh image evidence stays discoverable without making every parallel
-        // task review another tool's artifact. Corrections still invalidate it.
-        const passiveImage = change.baseRevisionId === null && change.content.kind === 'asset' && change.content.mediaType.startsWith('image/') &&
+        // New raw observations stay discoverable without making every parallel
+        // task review another tool's bytes. Corrections and interpretations still invalidate it.
+        const passiveAsset = change.baseRevisionId === null && change.content.kind === 'asset' &&
           change.links.length > 0 && change.links.every(link => {
             const source = link.role === 'derived_from' && this.inspect(link.recordId, link.revisionId);
-            return source && source.content.kind === 'source' && passiveArtifactSource(source.content);
+            return source && source.content.kind === 'source' && (source.content.origin === 'observation' ||
+              change.content.kind === 'asset' && change.content.mediaType.startsWith('image/') && passiveArtifactSource(source.content));
           });
-        this.publish(sequence, change.recordId, change.revisionId, false, !passiveImage);
+        this.publish(sequence, change.recordId, change.revisionId, false, !passiveAsset);
       }
       // The command receipt is inserted by receipt() after this callback. Its deferred
       // foreign key lets review decisions and that receipt commit together.

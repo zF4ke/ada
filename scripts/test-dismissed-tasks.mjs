@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { productPreviewFixture } from './product-preview-fixture.mjs';
 import { requireDesktopEntry } from './desktop-preflight.mjs';
+import { backgroundDesktop } from './background-desktop.mjs';
 
 await requireDesktopEntry();
 const directory = await mkdtemp(join(tmpdir(), 'Ada dismissed tasks '));
@@ -27,14 +28,15 @@ const server = createServer((req, res) => {
 await new Promise(done => server.listen(0, '127.0.0.1', done));
 await mkdir(join(directory, 'desktop'), { recursive: true });
 await writeFile(join(directory, 'connection.json'), JSON.stringify({ version: 1, instanceId, token, port: server.address().port, pid: process.pid }));
-await writeFile(join(directory, 'desktop/input.json'), JSON.stringify({ version: 1, draft: 'Keep this draft', outbox: [], dismissedTasks: [completed.id, running.id, child.id], shortcut: 'Control+Alt+Shift+F9', autoHide: false }));
+await writeFile(join(directory, 'desktop/input.json'), JSON.stringify({ version: 1, draft: 'Keep this draft', outbox: [], dismissedTasks: [completed.id, running.id, child.id], shortcut: 'Control+Alt+Shift+F9', autoHide: false, alertPreferences: { muted: true, volume: 0, tasks: false, messages: false, taskSound: 'none', messageSound: 'none' } }));
 const env = { ...process.env, ADA_DATA_DIR: directory, ADA_NODE_PATH: process.execPath }; delete env.ELECTRON_RUN_AS_NODE;
 const until = async check => { const deadline = Date.now() + 15000; while (!await check()) { assert.ok(Date.now() < deadline, 'Expected desktop state.'); await new Promise(done => setTimeout(done, 25)); } };
 let desktop;
 try {
   const packaged = process.env.ADA_PACKAGE_DIR;
-  desktop = await electron.launch({ executablePath: resolve(packaged ? join(packaged, 'Ada.exe') : 'node_modules/electron/dist/electron.exe'), args: packaged ? [] : [resolve('dist/desktop/main.cjs')], env });
+  desktop = await electron.launch({ executablePath: resolve(packaged ? join(packaged, 'Ada.exe') : 'node_modules/electron/dist/electron.exe'), args: [...packaged ? [] : [resolve('dist/desktop/main.cjs')], '--background', '--mute-audio', '--disable-features=CalculateNativeWinOcclusion', '--disable-backgrounding-occluded-windows'], env });
   await desktop.firstWindow(); await until(() => desktop.windows().some(page => page.url() === 'ada://app/index.html'));
+  await backgroundDesktop(desktop);
   const page = desktop.windows().find(page => page.url() === 'ada://app/index.html');
   const rail = desktop.windows().find(page => page.url().endsWith('?navigation'));
   const errors = []; page.on('pageerror', error => errors.push(error.message));
@@ -42,6 +44,7 @@ try {
   await page.evaluate(() => window.ada.setKeepOpen(true));
   assert.equal(await page.getByRole('button', { name: 'Show dismissed messages', exact: true }).isDisabled(), true, 'Task dismissal does not imply dismissed messages.');
   await rail.getByRole('button', { name: 'Tasks', exact: true }).click();
+  await page.getByRole('button', { name: running.goal, exact: true }).waitFor();
   const archive = page.getByRole('button', { name: 'Dismiss all tasks', exact: true });
   const archiveBefore = await archive.boundingBox();
   await page.getByRole('button', { name: 'Show dismissed tasks', exact: true }).click();
@@ -59,19 +62,21 @@ try {
   assert.equal(await page.getByRole('button', { name: 'Dismiss all tasks', exact: true }).isDisabled(), true);
   assert.equal(await history.getByRole('button', { name: 'Pause task', exact: true }).count(), 0);
   await search.fill('AMBER');
+  await until(async () => await history.locator('[data-dismissing]').count() === 0);
   await history.getByText(child.goal, { exact: true }).waitFor();
   await until(async () => await history.locator('.task-row').count() === 1);
   await mkdir('artifacts/dismissed-tasks', { recursive: true });
   await history.locator('.task-row').screenshot({ path: 'artifacts/dismissed-tasks/failed-task-row.png' });
   await search.fill('lavender');
+  await until(async () => await history.locator('[data-dismissing]').count() === 0);
   await history.getByText(completed.goal, { exact: true }).waitFor();
   await until(async () => await history.locator('.task-row').count() === 1);
   await search.fill('delivery/checklist.md');
+  await until(async () => await history.locator('[data-dismissing]').count() === 0);
   await history.getByText(completed.goal, { exact: true }).waitFor();
   await until(async () => await history.locator('.task-row').count() === 1);
   await search.fill('calendar owner');
-  await history.getByText(running.goal, { exact: true }).waitFor();
-  await until(async () => await history.locator('.task-row').count() === 1);
+  await history.getByText('No matching tasks.', { exact: true }).waitFor();
   await search.fill('no such task');
   await history.getByText('No matching tasks.', { exact: true }).waitFor();
   const clear = history.getByRole('button', { name: 'Clear search', exact: true });
@@ -99,7 +104,7 @@ try {
   await rail.getByRole('button', { name: 'Tasks', exact: true }).click();
   await page.getByRole('button', { name: 'Show tasks', exact: true }).waitFor();
   assert.equal(await page.getByRole('button', { name: 'Show conversation', exact: true }).count(), 0);
-  await page.getByRole('region', { name: 'Dismissed tasks', exact: true }).getByRole('searchbox').fill('calendar owner');
+  await page.getByRole('region', { name: 'Dismissed tasks', exact: true }).getByRole('searchbox').fill('lavender');
   await until(async () => await page.getByRole('button', { name: 'Restore task', exact: true }).count() === 1);
   await page.getByRole('button', { name: 'Restore task', exact: true }).click();
   await page.getByText('No matching tasks.', { exact: true }).waitFor();
@@ -107,8 +112,8 @@ try {
   await page.locator('.task-title').filter({ hasText: running.goal }).waitFor();
   assert.equal(running.status, 'running'); assert.equal(running.intent, 'run'); assert.deepEqual(controls, [], 'Restore does not dispatch execution controls.');
   assert.equal(await page.locator('#input').inputValue(), 'Keep this draft');
-  await until(async () => !JSON.parse(await readFile(join(directory, 'desktop/input.json'), 'utf8')).dismissedTasks.includes(running.id));
-  await page.evaluate(async ids => { for (const id of ids) await window.ada.restoreTask(id); }, [completed.id, child.id]);
+  await until(async () => !JSON.parse(await readFile(join(directory, 'desktop/input.json'), 'utf8')).dismissedTasks.includes(completed.id));
+  await page.evaluate(async ids => { for (const id of ids) await window.ada.restoreTask(id); }, [running.id, child.id]);
   await until(async () => await page.getByRole('button', { name: 'Show dismissed tasks', exact: true }).isDisabled());
   await page.getByRole('button', { name: 'Dismiss all tasks', exact: true }).click();
   await page.getByRole('button', { name: 'Show dismissed tasks', exact: true }).click();
@@ -117,7 +122,7 @@ try {
   await page.getByText('No dismissed tasks.', { exact: true }).waitFor();
   await page.getByRole('button', { name: 'Show tasks', exact: true }).click();
   assert.deepEqual(errors, []);
-  console.log(JSON.stringify({ taskHistory: true, independentMessageHistory: true, search: ['goal', 'result', 'file', 'wait reason', 'child'], restorePersisted: true, noExecutionChanges: true, widths: [460, 760], emptyState: true }));
+  console.log(JSON.stringify({ taskHistory: true, independentMessageHistory: true, search: ['goal', 'result', 'file', 'child'], legacyActiveVisibility: true, restorePersisted: true, noExecutionChanges: true, widths: [460, 760], emptyState: true }));
 } finally {
   await desktop?.close(); for (const client of fixture.clients) client.end(); server.closeAllConnections(); await new Promise(done => server.close(done));
   assert.equal(resolve(directory, '..'), resolve(tmpdir())); await rm(directory, { recursive: true, force: true, maxRetries: 20, retryDelay: 150 });

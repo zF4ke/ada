@@ -29,11 +29,11 @@ export type Receipt = {
 export type InputAcceptedEvent = Receipt & { kind: 'input.accepted'; content: string; attachments?: Attachment[]; deleted?: true };
 export type ConversationEvent = InputAcceptedEvent | HandlingEvent | { sequence: number; kind: 'task.changed'; task: Task };
 export type Snapshot = { version: 1; sequence: number; messages: InputAcceptedEvent[]; tasks?: Task[]; handling?: Handling[]; deletedInputs?: string[]; history?: { olderCursor: number | null; pageSize: number; awayFromLatest?: boolean } };
-export type ConversationPageRequest = { limit: number; before?: number; excluded?: string[]; included?: string[]; query?: string };
+export type ConversationPageRequest = { limit: number; before?: number; excluded?: string[]; included?: string[]; query?: string; preserveActive?: boolean };
 export type RuntimeInfo = { node: string; sqlite: string; vector: string; foreignKeys: boolean; journal: string };
 export type Connection = { version: 1; port: number; token: string; instanceId: string; pid: number; host?: string; startupAttemptId?: string };
 export type PendingInput = { command: InputCommand; error?: string };
-export type LocalState = { version: 1; draft: string; draftAttachments?: Attachment[]; draftTargetId?: string; outbox: PendingInput[]; dismissed?: string[]; dismissedTasks?: string[]; dismissedTaskAnswers?: string[]; reminderNotices?: Record<string, string[]>; reminderDeliveryCursors?: Record<string, number>; insightClientId?: string; shortcut?: string; navigationShortcuts?: import('./navigation.ts').NavigationShortcuts; keepOpen?: boolean; autoHide?: boolean; openExpanded?: boolean; display?: import('./display.ts').DisplayPreferences; alertPreferences?: import('./desktop-alerts.ts').AlertPreferences; alertLedger?: Record<string, import('./desktop-alerts.ts').AlertLedger>; controls?: { command: TaskAction; error?: string }[]; toolkit?: { command: ToolkitCommand; error?: string }[] };
+export type LocalState = { version: 1; draft: string; draftAttachments?: Attachment[]; draftTargetId?: string; outbox: PendingInput[]; dismissed?: string[]; dismissedTasks?: string[]; dismissedTaskAnswers?: string[]; reminderNotices?: Record<string, string[]>; reminderDelivery?: Record<string, import('./schedules.ts').ReminderNotice[]>; reminderDeliveryCursors?: Record<string, number>; insightClientId?: string; shortcut?: string; navigationShortcuts?: import('./navigation.ts').NavigationShortcuts; keepOpen?: boolean; autoHide?: boolean; openExpanded?: boolean; display?: import('./display.ts').DisplayPreferences; alertPreferences?: import('./desktop-alerts.ts').AlertPreferences; alertLedger?: Record<string, import('./desktop-alerts.ts').AlertLedger>; controls?: { command: TaskAction; error?: string }[]; toolkit?: { command: ToolkitCommand; error?: string }[] };
 export type DesktopState = {
   connection: 'connecting' | 'connected' | 'disconnected';
   connectionEpoch?: number;
@@ -138,6 +138,8 @@ export type DesktopBridge = {
   controlSchedule(command: import('./schedules.ts').ScheduleControl): Promise<import('./schedules.ts').Schedule>;
   acknowledgeReminder(id: string): Promise<import('./schedules.ts').ScheduleOccurrence[]>;
   pendingReminders(after?: number): Promise<import('./schedules.ts').ReminderPage>;
+  recentReminders(before?: number): Promise<import('./schedules.ts').ReminderPage>;
+  onLatestMessages(listener: () => void): () => void;
   knowledgeRecord(id: string, revision?: string): Promise<import('./knowledge.ts').KnowledgeRevision>;
   revealKnowledgeAsset(id: string, revision: string): Promise<void>;
   browseKnowledge(query: string, kind?: string, after?: number): Promise<{ records: import('./knowledge.ts').KnowledgeSummary[]; nextCursor: number | null }>;

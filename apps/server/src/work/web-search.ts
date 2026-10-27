@@ -18,6 +18,18 @@ export class WebSearch {
     if (!input || typeof input !== 'object' || !('key' in input)) throw new SearchError('authentication', 'Enter a Serper API key.');
     await this.credentials.set(input.key); return this.state();
   }
+  async batch(queries: string[], count: number, signal: AbortSignal) {
+    if (!Array.isArray(queries) || !queries.length || queries.length > 4 || queries.some(query => typeof query !== 'string' || !query.trim() || query.length > 1000)) throw new SearchError('invalid_response', 'Use between one and four queries, each up to 1000 characters.');
+    const searches = await Promise.all(queries.map(async (query, index) => {
+      try { return { index, ok: true as const, ...await this.search(query, count, signal) }; }
+      catch (error) {
+        if (signal.aborted || error instanceof SearchError && error.code === 'cancelled') throw new SearchError('cancelled', 'Search stopped.');
+        const code = error instanceof SearchError ? error.code : 'transport';
+        return { index, ok: false as const, code, error: error instanceof SearchError ? error.message : 'Search could not complete.', retryable: ['transport', 'rate_limit', 'invalid_response'].includes(code) };
+      }
+    }));
+    return { searches, evidence: 'search leads' as const, credits: searches.every(item => item.ok && item.credits !== null) ? searches.reduce((total, item) => total + (item.ok ? item.credits ?? 0 : 0), 0) : null, cost: null };
+  }
   async search(query: string, count: number, signal: AbortSignal): Promise<WebSearchResponse> {
     if (!query.trim() || query.length > 1000 || !Number.isInteger(count) || count < 1 || count > 10) throw new SearchError('invalid_response', 'Use a query up to 1000 characters and between 1 and 10 results.');
     if (signal.aborted) throw new SearchError('cancelled', 'Search stopped.');

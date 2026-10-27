@@ -31,6 +31,20 @@ export class KnowledgeImportStore {
       asset_hash AS hash,total_bytes AS bytes,next_offset AS offset,next_ordinal AS ordinal,complete FROM source_import WHERE import_id=?`).get(id) as (Omit<ImportProgress, 'complete'> & { complete: number }) | undefined;
     return row ? { ...row, complete: Boolean(row.complete) } : undefined;
   }
+  reconcileRawDeliveries() {
+    // Older runtimes broadcast every new row in a task-owned import. Release only
+    // those raw first revisions, preserving corrections and all other controls.
+    return this.db.prepare(`DELETE FROM knowledge_delivery WHERE state='pending'
+      AND change_sequence IN (
+        SELECT c.sequence FROM memory_change c JOIN source_import j ON j.import_id=c.cause_id
+        WHERE EXISTS(SELECT 1 FROM knowledge_change_record k WHERE k.change_sequence=c.sequence)
+        AND NOT EXISTS (
+          SELECT 1 FROM knowledge_change_record k JOIN knowledge_revision r USING(revision_id)
+          WHERE k.change_sequence=c.sequence AND (r.base_revision_id IS NOT NULL OR r.origin_kind IS NOT 'import'
+            OR NOT EXISTS(SELECT 1 FROM source_import_item i WHERE i.import_id=j.import_id AND i.revision_id=r.revision_id))
+        )
+      )`).run().changes;
+  }
   begin(claim: TaskClaim, attemptId: string, asset: { hash: string; bytes: number }) {
     return this.db.transaction(() => {
       const attempt = this.work.attempt(attemptId);
@@ -61,7 +75,8 @@ export class KnowledgeImportStore {
       const job = this.get(ownership.id)!;
       if (job.offset !== expected.offset || job.ordinal !== expected.ordinal || job.complete) conflict('Import progress changed.');
       // The import's own retained sources do not interrupt the same admitted operation. Other changes do.
-      if (this.db.prepare('SELECT 1 FROM memory_change WHERE sequence>? AND cause_id<>? LIMIT 1').get(ownership.sequence, job.id)) throw new CommandError('context_stale', 'Knowledge changed during import. Review it before resuming.');
+      if (this.db.prepare(`SELECT 1 FROM knowledge_delivery d JOIN memory_change c ON c.sequence=d.change_sequence
+        WHERE d.task_id=? AND d.state='pending' AND c.sequence>? AND c.cause_id<>? LIMIT 1`).get(claim.taskId, ownership.sequence, job.id)) throw new CommandError('context_stale', 'Knowledge changed during import. Review it before resuming.');
       if (!Array.isArray(items) || items.length > 64 || !Number.isSafeInteger(end) || end <= job.offset || end > job.bytes || typeof complete !== 'boolean' || complete !== (end === job.bytes)) invalid('Invalid import page boundary.');
       let cursor = job.offset;
       for (const [index, item] of items.entries()) {
@@ -69,7 +84,7 @@ export class KnowledgeImportStore {
           item.source.origin !== 'import' || item.source.external?.namespace !== job.namespace) invalid('Invalid imported source provenance.');
         const identity = this.db.prepare('SELECT record_id AS id FROM source_identity WHERE namespace=? AND external_id=?').get(job.namespace, item.source.external!.id) as { id: string } | undefined;
         const previous = identity ? this.knowledge.inspect(identity.id) : undefined;
-        const source = this.knowledge.capture({ id: randomUUID(), causeId: job.id, source: item.source, ...(previous ? { baseRevisionId: previous.revisionId } : {}) });
+        const source = this.knowledge.capture({ id: randomUUID(), causeId: job.id, source: item.source, ...(previous ? { baseRevisionId: previous.revisionId } : {}) }, { passiveNewImport: true });
         this.db.prepare('INSERT INTO source_import_item VALUES(?,?,?,?,?,?,?)').run(job.id, job.ordinal + index, item.start, item.end, item.source.external!.id, source.recordId, source.revisionId);
         cursor = item.end;
       }

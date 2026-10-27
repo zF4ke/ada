@@ -4,13 +4,13 @@
 
 These are model-facing tools, not commands the owner must memorize. Use the guides for ordinary requests.
 
-The base host catalog contains 95 task tools. Normal execution starts with 27 schemas before request-specific filtering. Specialized tools load through discover_tools. Enabled plugins add their own tools and current schemas.
+The base host catalog contains 96 task tools. Normal execution starts with 28 schemas before request-specific filtering. Specialized tools load through discover_tools. Enabled plugins add their own tools and current schemas.
 
 ## Browse contracts
 
 | Group | Schemas |
 | --- | --- |
-| [Core task tools](../reference/tools/core/README.md) | 27 |
+| [Core task tools](../reference/tools/core/README.md) | 28 |
 | [Media](../reference/tools/media/README.md) | 5 |
 | [Plugins](../reference/tools/plugins/README.md) | 4 |
 | [Javascript](../reference/tools/javascript/README.md) | 3 |

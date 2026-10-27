@@ -46,7 +46,10 @@ function payload(message: ChatMessage) {
 /** Keep native call groups and durable evidence exact; project only model-facing results. */
 export function fitTaskContext<T extends Request>(request: T, limits: ModelContextLimits | undefined, fraction = 1, messageRatio?: number,
   preferredInputTokens?: number): T {
-  request = projectTaskKnowledge(projectTaskHistory(request));
+  // Recovered pages need continuity across context-only calls. Scale their working
+  // set to actual capacity; small or unknown models retain a smaller allowance.
+  const recoveredBudget = limits?.contextLength ? Math.floor(conversationInputBytes(limits.contextLength, modelOutputReserve(limits, request.generation?.maxOutputTokens)) / 8) : 16 * 1024;
+  request = projectTaskKnowledge(projectTaskHistory(request, recoveredBudget));
   const recoveringUnknownCapacity = !limits?.contextLength && !preferredInputTokens && fraction < 1;
   if (!limits?.contextLength && !preferredInputTokens && !recoveringUnknownCapacity) return request;
   const contextLength = limits?.contextLength ?? Number.POSITIVE_INFINITY;
@@ -64,7 +67,7 @@ export function fitTaskContext<T extends Request>(request: T, limits: ModelConte
   const fail = () => new ModelError('input_limit', 'The model context cannot fit the task goal, instructions, native calls, fresh tool results and tool schemas. Load a larger context or choose a smaller task or model output allowance. Retained evidence has not been changed.');
   const parsed = request.messages.map(payload);
   const { groups, count } = taskToolGroups(request.messages);
-  const recovered = retainedTaskEvidence(request.messages);
+  const recovered = retainedTaskEvidence(request.messages, recoveredBudget);
   const required = request.messages.map((message, i) => parsed[i] && requiredTaskResult(message, parsed[i]!,
     groups.get(message.tool_call_id ?? ''), count, taskHistoryPolicy.maximumResultBytes, recovered));
   const skeleton = request.messages.map((message, i) => {

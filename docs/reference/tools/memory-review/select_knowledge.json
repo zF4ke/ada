@@ -2,7 +2,7 @@
   "type": "function",
   "function": {
     "name": "select_knowledge",
-    "description": "Commit selection for the current knowledge offer. Explain exclusions of guidance and required evidence. Review every offered change. Use uncertain when its effect is unresolved. Call alone before acting.",
+    "description": "Commit selection for the current knowledge offer. Select or exclude only records in candidates.guidance and candidates.candidates, using their exact revision identities. The owner request in source is already supplied and is not a candidate unless also listed there. Explain exclusions of guidance and required evidence. Review every offered change. Use uncertain when its effect is unresolved. Call alone before acting.",
     "parameters": {
       "type": "object",
       "additionalProperties": false,

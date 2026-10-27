@@ -4,6 +4,18 @@ import { fitTaskContext } from '../apps/server/src/work/context-projection.ts';
 import type { ChatMessage } from '../apps/server/src/models/request.ts';
 
 const tools = [{ type: 'function' as const, function: { name: 'read_task_history', description: 'Retrieve retained original evidence.', parameters: {} } }];
+
+test('a capable model keeps a contiguous recovered document across context-only turns', () => {
+  const messages: ChatMessage[] = [{ role: 'user', content: 'Compare all original rows.' }];
+  for (let page = 0; page < 5; page++) messages.push(
+    { role: 'assistant', content: null, tool_calls: [{ id: `page-${page}`, type: 'function', function: { name: 'read_task_history', arguments: JSON.stringify({ operationId: 'original', offset: page * 8000 }) } }] },
+    { role: 'tool', tool_call_id: `page-${page}`, content: JSON.stringify({ kind: 'evidence', operationId: 'original', attemptId: 'attempt', hash: 'a'.repeat(64), offset: page * 8000, content: String(page).repeat(8000), nextOffset: page < 4 ? (page + 1) * 8000 : null }) });
+  const request = { messages, tools }, large = fitTaskContext(request, { contextLength: 393216, maxOutputTokens: 32768 });
+  assert.equal(large.messages.filter(message => message.role === 'tool' && JSON.parse(String(message.content)).kind === 'evidence').length, 5, 'Earlier pages remain visible for the full comparison.');
+  const small = fitTaskContext(request, { contextLength: 16384, maxOutputTokens: 2048 });
+  assert.ok(small.messages.filter(message => message.role === 'tool' && JSON.parse(String(message.content)).kind === 'evidence').length < 5);
+  assert.equal(JSON.parse(String(small.messages.at(-1)!.content)).offset, 32000, 'The latest recovery read stays exact.');
+});
 function history(count: number, textBytes = 6000) {
   const messages: ChatMessage[] = [{ role: 'user', content: 'Keep the exact goal and owner constraints.' }];
   for (let index = 0; index < count; index++) {

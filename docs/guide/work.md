@@ -18,11 +18,15 @@ Open **Tasks** to switch between **All tasks**, **Active** and **Scheduled** wor
 
 Tool rows show an icon, a readable name and a short command or target. Open a row to read its arguments and output. Closed rows stay compact; opened details get more space. A request and its execution share one visible entry when their recorded call IDs match. Failed attempts and retries remain separate.
 
+Subtasks start expanded. Choose their **Subtasks** heading to hide or show the child rows. Collapsing the list keeps the work running.
+
 Completed calls have no status marker. Running, requested and unsuccessful calls show their status beside the command.
 
 In Tasks, **Dismissed** opens hidden tasks. Search their goals, waiting reasons, result summaries or delivered file names. **Restore task** returns one to the task list without resuming or stopping it. **Back to tasks** returns to the regular list. Conversation has its own dismissed-message history.
 
 History and Archive keep their toolbar positions. Archive stays visible but disabled in dismissed history or when nothing remains to dismiss.
+
+Bulk dismissal keeps queued, working, paused, waiting and recovering work visible, along with messages still being processed. A parent stays visible while its children are active. Failed tasks remain in Active until you dismiss them individually.
 
 | State | Meaning |
 | --- | --- |

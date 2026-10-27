@@ -13,6 +13,8 @@ import type { TaskClaim } from '../../../../packages/protocol/src/work.ts';
 import { prepareKnowledgeRevision } from './content.ts';
 import { consolidateKnowledge, validateConsolidation } from './consolidation.ts';
 import { sourcePassages } from './passages.ts';
+import { documentIdentity, documentPageChanges, type DocumentTextExtraction } from './document-pages.ts';
+import { isDeepStrictEqual } from 'node:util';
 
 const text = { type: 'string', minLength: 1, maxLength: 64_000 };
 const shape = (properties: Record<string, unknown>) => ({ type: 'object', additionalProperties: false, properties, required: Object.keys(properties) });
@@ -94,6 +96,37 @@ export class KnowledgeContext {
       const records = this.knowledge.commit({ id: attempt.id, causeId: attempt.id, changes }, reviews);
       return this.work.observe({ id: randomUUID(), attemptId, outcome: 'succeeded', released: true,
         result: { records: records.map(record => ({ recordId: record.recordId, revisionId: record.revisionId })), reviewed: reviews.length } });
+    })();
+  }
+  retainDocumentExtraction(claim: TaskClaim, attemptId: string, extracted: DocumentTextExtraction) {
+    return this.db.transaction(() => {
+      const attempt = this.work.attempt(attemptId);
+      if (!attempt || attempt.taskId !== claim.taskId || attempt.adapter !== 'extract_document' || attempt.outcome !== 'pending') return conflict('Unknown active document extraction.');
+      const request = attempt.request as { recordId?: unknown; revisionId?: unknown; firstPage?: unknown; count?: unknown };
+      const first = request.firstPage, count = request.count;
+      if (typeof request.recordId !== 'string' || typeof request.revisionId !== 'string' || typeof first !== 'number' || typeof count !== 'number' || !Number.isSafeInteger(first) || first < 1 || !Number.isSafeInteger(count) || count < 1 || count > 20 ||
+        typeof extracted.parser !== 'string' || !extracted.parser.trim() || extracted.parser.length > 256 || !Number.isSafeInteger(extracted.totalPages) || extracted.totalPages < first ||
+        !Array.isArray(extracted.pages) || !extracted.pages.length || extracted.pages.length > count || extracted.pages.length !== Math.min(count, extracted.totalPages - first + 1) ||
+        extracted.pages.some((page, index) => page.page !== first + index || typeof page.text !== 'string')) throw new CommandError('invalid_input', 'Extracted pages must match the admitted PDF range.');
+      const operation = this.db.prepare('SELECT activation_id AS id FROM operation WHERE operation_id=?').get(attempt.operationId) as { id: string | null };
+      if (!operation.id || this.currentReference(claim.taskId)?.id !== operation.id) return conflict('Document extraction lost its selected context.');
+      this.assert(claim.taskId, operation.id); this.work.markSent(claim, attemptId);
+      const source = this.knowledge.inspect(request.recordId, request.revisionId);
+      if (source?.content.kind !== 'asset' || source.content.mediaType !== 'application/pdf') return conflict('The document evidence is no longer available.');
+      const changes = documentPageChanges(source, extracted), missing = changes.filter(change => {
+        const existing = this.knowledge.inspect(change.recordId, change.revisionId);
+        if (existing && (!isDeepStrictEqual(existing.content, change.content) || !isDeepStrictEqual(existing.links, change.links))) conflict('The parser output differs from its retained page revision.');
+        return !existing;
+      });
+      if (missing.length) {
+        const id = documentIdentity(['document-pages-command', ...missing.map(change => change.revisionId)]);
+        const created = this.knowledge.commit({ id, causeId: attemptId, changes: missing });
+        const remove = this.db.prepare("DELETE FROM knowledge_delivery WHERE task_id=? AND change_sequence=? AND state='pending'");
+        // This task already observes its admitted mechanical output. Other tasks,
+        // corrections and ordinary interpretation commits retain their review delivery.
+        for (const sequence of new Set(created.map(record => record.changeSequence))) remove.run(claim.taskId, sequence);
+      }
+      return changes.map(change => ({ recordId: change.recordId, revisionId: change.revisionId }));
     })();
   }
   offer(taskId: string, revision: number, query?: RetrievalQuery, prepared?: KnowledgeCandidates): KnowledgeOffer {
@@ -208,7 +241,8 @@ export class KnowledgeContext {
       const eligible = new Set(this.search.references(task.id, [...selected]).filter(item => item.reasons.includes('direct')).map(item => item.record.recordId));
       for (const item of decision.selections) {
         const candidate = available.get(item.recordId), current = this.knowledge.reference(item.recordId);
-        if (!candidate || candidate.record.revisionId !== item.revisionId || current?.revisionId !== item.revisionId || !eligible.has(item.recordId)) conflict('Selected knowledge changed or is unavailable.');
+        if (!candidate) return conflict(`Record ${item.recordId} is outside this offer's candidates. Select or exclude only candidates.guidance and candidates.candidates. The source owner request is already supplied. Offered records: ${JSON.stringify([...available.values()].map(item => ({ recordId: item.record.recordId, revisionId: item.record.revisionId })))}.`);
+        if (candidate.record.revisionId !== item.revisionId || current?.revisionId !== item.revisionId || !eligible.has(item.recordId)) conflict('Selected knowledge changed or is unavailable.');
         if (current?.needsReview) conflict(`Record ${item.recordId} needs processing review and cannot be actionable context yet. Use inspect_knowledge_processing and inspect its original evidence. Exclude this stale interpretation, select its current original sources, then use revise_knowledge with the exact processing reviews to repair it.`);
       }
       if (decision.exclusions.some(item => !available.has(item.recordId))) conflict('An exclusion refers to knowledge outside this offer.');

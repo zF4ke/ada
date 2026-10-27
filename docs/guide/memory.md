@@ -25,6 +25,8 @@ Ask Ada a question or search **Memory**. Open a record to inspect its source, re
 
 Ada selects relevant context instead of putting every memory into each prompt. Lexical search works independently of optional embeddings. An embedding route can help find related wording, but has its own cost, hardware and indexing state.
 
+Imported originals become searchable as Ada retains them. Background review can interpret them later. Corrections and new guidance still update the context of ongoing work.
+
 In **Settings > Memory**, **Find memories by meaning** uses the OpenRouter connection from **AI providers**. Opening this section loads the current provider price. If that lookup fails, choose **Refresh memory search information** beside the price, then enable search when the provider is available. Refreshing prices does not generate embeddings. Turning this option off keeps your notes and leaves lexical search available.
 
 Use corrections in normal conversation. Explain what changed or which conclusion was wrong. Ada can revise current understanding while retaining the earlier source.

@@ -14,7 +14,7 @@ const optionalArrays = new Set(['items', 'candidates', 'guidance', 'observations
 const lookup: Record<string, string> = {
   conversation_history: 'Use conversation_history with the query, direction and nextCursor to read omitted entries. Text previews retain commandId and sequence. Search knowledge for the original source text and inspect its exact revision for longer evidence.',
   search_knowledge: 'Use inspect_knowledge with exact recordId, revisionId and passage offsets to read original evidence. Search again with directIds for omitted candidates.',
-  inspect_knowledge: 'Use inspect_knowledge with the exact recordId, revisionId and nextOffset to continue reading the original source.',
+  inspect_knowledge: 'Use inspect_knowledge with the exact recordId, revisionId and nextOffset as start to continue reading that record. Its kind and origin still apply; a derived record is not original source evidence.',
   inspect_task_experience: 'Use inspect_task_experience with taskId and nextCursor as after to read omitted observations. Inspect exact knowledge revisions for evidence.',
   inspect_knowledge_evidence: 'Use inspect_knowledge_evidence with recordId and inspect_knowledge with exact recordId and revisionId to read original evidence.',
   inspect_task_progress: 'Use inspect_task_progress with taskId to refresh status. Progress previews are observations, not proof of completion.',
@@ -35,8 +35,8 @@ function project(value: unknown, textLimit: number, entryLimit: number): unknown
     return project(recallForModel(original as RecallReceipt), textLimit, entryLimit);
   }
   const content = original.content as Record<string, unknown> | undefined;
-  if (original.kind === 'source' && typeof original.recordId === 'string' && typeof original.revisionId === 'string' && typeof content?.text === 'string' && content.text.length > textLimit) {
-    original = { ...original, content: { ...content, text: '' }, sourceTextOmitted: true,
+  if (original.recordPreview !== true && (original.kind === 'source' || original.kind === 'statement') && typeof original.recordId === 'string' && typeof original.revisionId === 'string' && typeof content?.text === 'string' && content.text.length > textLimit) {
+    original = { ...original, content: { ...content, text: '' }, ...(original.kind === 'source' ? { sourceTextOmitted: true } : { textOmitted: true }),
       sourceInspection: { recordId: original.recordId, revisionId: original.revisionId, start: 0, totalLength: content.text.length, offsetUnit: 'utf16' },
       passages: original.passages ?? [{ recordId: original.recordId, revisionId: original.revisionId, start: 0, end: content.text.length,
         text: content.text, totalLength: content.text.length, complete: true, offsetUnit: 'utf16' }] };

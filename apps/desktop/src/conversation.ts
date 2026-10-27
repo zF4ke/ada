@@ -10,6 +10,7 @@ import type { InputKnowledge, KnowledgeNeighborhood } from '../../../packages/pr
 import type { IndexState } from '../../../packages/protocol/src/retrieval.ts';
 import { memoryInsightPageSize } from '../../../packages/protocol/src/memory-insights.ts';
 import { conversationTaskAnswers, taskAnswerMatches } from '../../../packages/protocol/src/conversation-visibility.ts';
+import { canDismissInput, canDismissTask, dismissalPolicy } from '../../../packages/protocol/src/dismissal.ts';
 
 /** Owns connection/replay and outbox delivery. Renderer state is a projection. */
 export class ConversationClient extends EventEmitter {
@@ -32,6 +33,7 @@ export class ConversationClient extends EventEmitter {
   private historyHost?: string;
   private loadingHistory = false;
   private pageEvents = new Set<{ events: Map<string, ConversationEvent>; overflow: boolean }>();
+  private reminderCapabilities?: { connection: Connection; current?: boolean; recent?: boolean };
 
   private observePageEvent(event: ConversationEvent) {
     if (event.kind !== 'input.accepted' && event.kind !== 'input.handled') return;
@@ -53,7 +55,7 @@ export class ConversationClient extends EventEmitter {
       this.pageEvents.add(capture);
       try {
         const response = await this.request('/v1/conversation/page', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ limit: 100, ...(before !== undefined ? { before } : {}), excluded: this.local.read().dismissed ?? [] }) });
+          body: JSON.stringify({ limit: 100, ...(before !== undefined ? { before } : {}), excluded: this.local.read().dismissed ?? [], preserveActive: true }) });
         if (!response.ok) throw new Error('Conversation history is unavailable.');
         let page = await response.json() as Snapshot;
         // Refetch rather than acknowledge a gap if unusually busy traffic fills the bounded buffer.
@@ -196,12 +198,56 @@ export class ConversationClient extends EventEmitter {
     if (connection !== this.connection) throw new Error('The selected server changed while reminders were loading.');
     return value;
   }
+  async recentReminders(before?: number): Promise<import('../../../packages/protocol/src/schedules.ts').ReminderPage> {
+    if (before !== undefined && (!Number.isSafeInteger(before) || before < 1)) throw new Error('Invalid reminder cursor.');
+    const connection = this.connection;
+    if (!connection) throw new Error('Not connected.');
+    if (this.reminderCapabilities?.connection !== connection) this.reminderCapabilities = { connection };
+    if (this.reminderCapabilities.recent !== false) {
+      const response = await this.request(`/v1/schedules/reminders?order=recent${before === undefined ? '' : `&before=${before}`}`);
+      if (!response.ok) throw new Error('Reminders are unavailable.');
+      const value = await response.json() as import('../../../packages/protocol/src/schedules.ts').ReminderPage;
+      if (connection !== this.connection) throw new Error('The selected server changed while reminders were loading.');
+      this.reminderCapabilities.recent = value.order === 'recent';
+      if (this.reminderCapabilities.recent) return value;
+    }
+    const items = await this.allPendingReminders();
+    const end = Math.min(before ?? items.length, items.length), start = Math.max(0, end - 50);
+    return { items: items.slice(start, end), nextCursor: start || null, order: 'recent' };
+  }
+  private async allPendingReminders(wanted?: ReadonlySet<string>): Promise<import('../../../packages/protocol/src/schedules.ts').ScheduleOccurrence[]> {
+    const connection = this.connection, found = new Map<string, import('../../../packages/protocol/src/schedules.ts').ScheduleOccurrence>();
+    let cursor = 0;
+    for (;;) {
+      const page = await this.pendingReminders(cursor);
+      if (connection !== this.connection) throw new Error('The selected server changed while reminders were loading.');
+      for (const item of page.items) if (!wanted || wanted.has(item.id)) found.set(item.id, item);
+      if (page.nextCursor === null || wanted && found.size === wanted.size) return [...found.values()];
+      if (!Number.isSafeInteger(page.nextCursor) || page.nextCursor <= cursor) throw new Error('The reminder page did not advance.');
+      cursor = page.nextCursor;
+    }
+  }
   async reminderDeliveries(after = 0): Promise<import('../../../packages/protocol/src/schedules.ts').ReminderDeliveryPage> {
     const connection = this.connection, response = await this.request(`/v1/schedules/deliveries?after=${after}`);
     if (!response.ok) throw new Error('Reminder delivery is unavailable.');
     const value = await response.json() as import('../../../packages/protocol/src/schedules.ts').ReminderDeliveryPage;
     if (connection !== this.connection) throw new Error('The selected server changed while reminder delivery was loading.');
     return value;
+  }
+  async currentReminders(ids: string[]): Promise<import('../../../packages/protocol/src/schedules.ts').ScheduleOccurrence[]> {
+    if (!Array.isArray(ids) || ids.length > 100 || ids.some(id => typeof id !== 'string' || !/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id))) throw new Error('Choose up to 100 reminder identities.');
+    const connection = this.connection;
+    if (!connection) throw new Error('Not connected.');
+    if (this.reminderCapabilities?.connection !== connection) this.reminderCapabilities = { connection };
+    if (this.reminderCapabilities.current !== false) {
+      const response = await this.request(`/v1/schedules/deliveries?ids=${encodeURIComponent(JSON.stringify(ids))}`);
+      if (!response.ok) throw new Error('Reminder delivery could not be checked.');
+      const value = await response.json() as import('../../../packages/protocol/src/schedules.ts').ScheduleOccurrence[] | import('../../../packages/protocol/src/schedules.ts').ReminderDeliveryPage;
+      if (connection !== this.connection) throw new Error('The selected server changed while reminder delivery was being checked.');
+      this.reminderCapabilities.current = Array.isArray(value);
+      if (Array.isArray(value)) return value;
+    }
+    return this.allPendingReminders(new Set(ids));
   }
   async controlSchedule(command: import('../../../packages/protocol/src/schedules.ts').ScheduleControl): Promise<import('../../../packages/protocol/src/schedules.ts').Schedule> {
     const connection = this.connection;
@@ -216,6 +262,9 @@ export class ConversationClient extends EventEmitter {
     const response = await this.request('/v1/schedules', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ acknowledge: id }) });
     if (!response.ok) throw new Error('Could not dismiss this reminder.');
     if (connection !== this.connection) throw new Error('The selected server changed. Check the original server for this reminder.');
+    const host = this.scheduleHost();
+    await this.local.change(state => ({ ...state, reminderDelivery: { ...state.reminderDelivery,
+      [host]: (state.reminderDelivery?.[host] ?? []).filter(item => item.occurrence.id !== id) } }));
     return await response.json() as import('../../../packages/protocol/src/schedules.ts').ScheduleOccurrence[];
   }
   async indexStatus(): Promise<IndexState | null> {
@@ -331,17 +380,17 @@ export class ConversationClient extends EventEmitter {
   }
   async dismissInput(id: string) {
     if (!this.snapshot.messages.some(message => message.commandId === id)) throw new Error('Only saved inputs can be dismissed.');
-    await this.local.change(state => ({ ...state, dismissed: [...new Set([...(state.dismissed ?? []), id])] }));
+    await this.local.change(state => { if (!canDismissInput(id, this.snapshot, state)) throw new Error('This message still has work in progress.'); return { ...state, dismissed: [...new Set([...(state.dismissed ?? []), id])] }; });
     this.publish();
   }
   async dismissTask(id: string) {
     if (!this.snapshot.tasks?.some(task => task.id === id)) throw new Error('Unknown task.');
-    await this.local.change(state => ({ ...state, dismissedTasks: [...new Set([...(state.dismissedTasks ?? []), id])] }));
+    await this.local.change(state => { const task = this.snapshot.tasks?.find(task => task.id === id); if (!task || !canDismissTask(task, this.snapshot, state)) throw new Error('Finish or stop this task before dismissing it.'); return { ...state, dismissedTasks: [...new Set([...(state.dismissedTasks ?? []), id])] }; });
     this.publish();
   }
   async dismissTaskAnswer(id: string) {
     if (!conversationTaskAnswers(this.snapshot).some(task => task.id === id && !task.sourceCommandId)) throw new Error('Unknown standalone task answer.');
-    await this.local.change(state => ({ ...state, dismissedTaskAnswers: [...new Set([...(state.dismissedTaskAnswers ?? []), id])] }));
+    await this.local.change(state => { const task = this.snapshot.tasks?.find(task => task.id === id); if (!task || !canDismissTask(task, this.snapshot, state)) throw new Error('This answer still has work in progress.'); return { ...state, dismissedTaskAnswers: [...new Set([...(state.dismissedTaskAnswers ?? []), id])] }; });
     this.publish();
   }
   async restoreTaskAnswer(id: string) {
@@ -350,8 +399,12 @@ export class ConversationClient extends EventEmitter {
     this.publish();
   }
   async dismissAllTasks() {
-    const ids = (this.snapshot.tasks ?? []).filter(task => task.purpose !== 'memory-review').map(task => task.id);
-    await this.local.change(state => ({ ...state, dismissedTasks: [...new Set([...(state.dismissedTasks ?? []), ...ids])] })); this.publish();
+    const policy = dismissalPolicy(this.snapshot, this.local.read());
+    const ids = new Set((this.snapshot.tasks ?? []).filter(task => policy.task(task, true)).map(task => task.id));
+    await this.local.change(state => {
+      const current = dismissalPolicy(this.snapshot, state);
+      return { ...state, dismissedTasks: [...new Set([...(state.dismissedTasks ?? []), ...(this.snapshot.tasks ?? []).filter(task => ids.has(task.id) && current.task(task, true)).map(task => task.id)])] };
+    }); this.publish();
   }
   async restoreTask(id: string) {
     await this.local.change(state => ({ ...state, dismissedTasks: (state.dismissedTasks ?? []).filter(value => value !== id) }));
@@ -360,13 +413,17 @@ export class ConversationClient extends EventEmitter {
   async dismissAllInputs(insightIds: string[] = []) {
     if (!Array.isArray(insightIds) || insightIds.length > memoryInsightPageSize || insightIds.some(id => typeof id !== 'string' || !/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(id)))
       throw new Error('Choose findings from the current page.');
-    const ids = this.snapshot.messages.map(message => message.commandId);
-    const answerIds = conversationTaskAnswers(this.snapshot).filter(task => !task.sourceCommandId).map(task => task.id);
+    const policy = dismissalPolicy(this.snapshot, this.local.read());
+    const ids = this.snapshot.messages.filter(message => policy.input(message.commandId)).map(message => message.commandId);
+    const answerIds = conversationTaskAnswers(this.snapshot).filter(task => !task.sourceCommandId && policy.task(task)).map(task => task.id);
     const connection = this.connection;
     await Promise.all([...new Set(insightIds)].map(id => this.acknowledgeMemoryInsight(id)));
     if (connection !== this.connection) throw new Error('The selected server changed while messages were being dismissed.');
-    await this.local.change(state => ({ ...state, dismissed: [...new Set([...(state.dismissed ?? []), ...ids])],
-      dismissedTaskAnswers: [...new Set([...(state.dismissedTaskAnswers ?? []), ...answerIds])] }));
+    await this.local.change(state => {
+      const current = dismissalPolicy(this.snapshot, state), tasks = new Map(this.snapshot.tasks?.map(task => [task.id, task]));
+      return { ...state, dismissed: [...new Set([...(state.dismissed ?? []), ...ids.filter(id => current.input(id))])],
+        dismissedTaskAnswers: [...new Set([...(state.dismissedTaskAnswers ?? []), ...answerIds.filter(id => { const task = tasks.get(id); return task && current.task(task); })])] };
+    });
     this.publish();
   }
   async restoreInput(id: string) {

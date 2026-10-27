@@ -22,6 +22,23 @@ const command = (task: Task, kind: 'stop' | 'pause' | 'resume'): TaskCommand => 
 const operation = (resources: Resource[] = []): OperationRequest => ({ id: randomUUID(), effectKey: randomUUID(), adapter: 'fixture', request: { text: 'work' }, resources });
 const outcome = (attemptId: string, released = true) => ({ id: randomUUID(), attemptId, outcome: 'succeeded' as const, result: { verified: true }, released });
 
+test('desktop event acknowledgments update only newly acknowledged deliveries', async () => {
+  const f = await fixture(), db = new Database(f.path);
+  try {
+    f.work.apply(start('First synthetic delivery'));
+    db.exec('CREATE TABLE acknowledgement_probe(value INTEGER); CREATE TRIGGER count_acknowledgement AFTER UPDATE OF acknowledged ON pending_delivery BEGIN INSERT INTO acknowledgement_probe VALUES(1); END;');
+    const cursor = f.store.snapshot().sequence;
+    f.store.acknowledgeEvents(cursor);
+    const first = (db.prepare('SELECT count(*) AS n FROM acknowledgement_probe').get() as { n: number }).n;
+    assert.ok(first > 0);
+    f.store.acknowledgeEvents(cursor);
+    assert.equal((db.prepare('SELECT count(*) AS n FROM acknowledgement_probe').get() as { n: number }).n, first, 'An already acknowledged delivery must not be rewritten.');
+    f.work.apply(start('Later synthetic delivery'));
+    f.store.acknowledgeEvents(cursor);
+    assert.ok((db.prepare('SELECT count(*) AS n FROM pending_delivery WHERE acknowledged=0').get() as { n: number }).n > 0, 'An old cursor cannot acknowledge a later event.');
+  } finally { db.close(); await f.close(); }
+});
+
 test('cleanup release checks include every attempt without loading its retained payload', async () => {
   const f = await fixture();
   try {

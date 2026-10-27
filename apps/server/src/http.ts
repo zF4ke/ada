@@ -332,9 +332,11 @@ export async function startServer(dataDirectory: string, options: { suspended?: 
       } else if (request.method === 'GET' && url.pathname === '/v1/schedules') {
         answer(response, 200, await persistence.schedules('page', url.searchParams.has('before') ? Number(url.searchParams.get('before')) : undefined, url.searchParams.get('includeFinished') === 'true'));
       } else if (request.method === 'GET' && url.pathname === '/v1/schedules/reminders') {
-        answer(response, 200, await persistence.schedules('reminderPage', url.searchParams.has('after') ? Number(url.searchParams.get('after')) : undefined));
+        if (url.searchParams.get('order') === 'recent') answer(response, 200, await persistence.schedules('recentReminderPage', url.searchParams.has('before') ? Number(url.searchParams.get('before')) : undefined));
+        else answer(response, 200, await persistence.schedules('reminderPage', url.searchParams.has('after') ? Number(url.searchParams.get('after')) : undefined));
       } else if (request.method === 'GET' && url.pathname === '/v1/schedules/deliveries') {
-        answer(response, 200, await persistence.schedules('deliveries', url.searchParams.has('after') ? Number(url.searchParams.get('after')) : undefined));
+        if (url.searchParams.has('ids')) answer(response, 200, await persistence.schedules('currentReminders', JSON.parse(url.searchParams.get('ids')!)));
+        else answer(response, 200, await persistence.schedules('deliveries', url.searchParams.has('after') ? Number(url.searchParams.get('after')) : undefined));
       } else if (request.method === 'POST' && url.pathname === '/v1/schedules') {
         const value = await read() as { commandId?: unknown; command?: unknown; acknowledge?: unknown };
         if (!value || typeof value !== 'object' || Object.keys(value).some(key => !['commandId', 'command', 'acknowledge'].includes(key))) throw new ModelError('invalid_request', 'Invalid schedule action.');

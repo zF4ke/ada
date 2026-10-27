@@ -1,4 +1,6 @@
 import { currentStorageSchema } from '../../../packages/protocol/src/storage-schema.ts';
+import { dismissalPolicy } from '../../../packages/protocol/src/dismissal.ts';
+import type { Task } from '../../../packages/protocol/src/work.ts';
 import { KnowledgeExperience } from './knowledge/experience.ts';
 import { KnowledgeDeletion } from './knowledge/deletion.ts';
 import { CheckpointRestoration } from './restore.ts';
@@ -260,9 +262,18 @@ export class ConversationStore {
   snapshot(page?: import('../../../packages/protocol/src/index.ts').ConversationPageRequest): Snapshot {
     if (page !== undefined && (!page || typeof page !== 'object' || !Number.isInteger(page.limit) || page.limit < 1 || page.limit > 100 || page.before !== undefined && (!Number.isSafeInteger(page.before) || page.before < 1) ||
       page.query !== undefined && (typeof page.query !== 'string' || page.query.length > 500) ||
+      page.preserveActive !== undefined && typeof page.preserveActive !== 'boolean' ||
       [page.excluded, page.included].some(ids => ids !== undefined && (!Array.isArray(ids) || ids.length > 50_000 || ids.some(id => typeof id !== 'string' || id.length > 64))))) throw new CommandError('invalid_input', 'Invalid conversation page.');
     return this.database.transaction((): Snapshot => {
       if (page) {
+        let excluded = page.excluded ?? [];
+        if (page.preserveActive && excluded.length) {
+          const tasks = this.database.prepare('SELECT task_id AS id,parent_task_id AS parentId,source_command_id AS sourceCommandId,status,purpose FROM task').all() as Task[];
+          const handling = (this.database.prepare('SELECT value FROM input_handling WHERE command_id IN (SELECT value FROM json_each(?))')
+            .all(JSON.stringify(excluded)) as { value: string }[]).map(row => publicHandling(JSON.parse(row.value)));
+          const policy = dismissalPolicy({ version: 1, sequence: 0, messages: [], tasks, handling }, { outbox: [], draft: '' });
+          excluded = excluded.filter(id => policy.input(id));
+        }
         const rows = this.database.prepare(`${eventQuery} WHERE e.kind='input.accepted' AND p.deleted_at IS NULL AND e.sequence<?
           AND c.command_id NOT IN (SELECT value FROM json_each(?))
           AND (? IS NULL OR c.command_id IN (SELECT value FROM json_each(?)))
@@ -270,7 +281,7 @@ export class ConversationStore {
             (SELECT 1 FROM input_handling h, json_each(h.value, '$.consequences') answer WHERE h.command_id=c.command_id
              AND instr(lower(coalesce(json_extract(answer.value,'$.text'),json_extract(answer.value,'$.question'),'')),lower(?)) > 0))
           ORDER BY e.sequence DESC LIMIT ?`)
-          .all(page.before ?? Number.MAX_SAFE_INTEGER, JSON.stringify(page.excluded ?? []), page.included === undefined ? null : 1,
+          .all(page.before ?? Number.MAX_SAFE_INTEGER, JSON.stringify(excluded), page.included === undefined ? null : 1,
             JSON.stringify(page.included ?? []), page.query?.trim() ?? '', page.query?.trim() ?? '', page.query?.trim() ?? '', page.limit + 1) as InputAcceptedEvent[];
         const more = rows.length > page.limit, messages = rows.slice(0, page.limit).reverse().map(decodeInput);
         const handling = (this.database.prepare('SELECT value FROM input_handling WHERE command_id IN (SELECT value FROM json_each(?)) ORDER BY rowid')
@@ -303,7 +314,7 @@ export class ConversationStore {
   }
   acknowledgeEvents(sequence: number) {
     if (!Number.isSafeInteger(sequence) || sequence < 0) throw new CommandError('invalid_input', 'Invalid event cursor.');
-    this.database.prepare(`UPDATE pending_delivery SET acknowledged=1 WHERE destination='desktop' AND event_sequence IN (
+    this.database.prepare(`UPDATE pending_delivery SET acknowledged=1 WHERE acknowledged=0 AND destination='desktop' AND event_sequence IN (
       SELECT task_event_sequence FROM client_event WHERE sequence<=? AND task_event_sequence IS NOT NULL)`).run(sequence);
   }
   modelConfiguration(): ModelConfiguration | undefined {

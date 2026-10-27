@@ -72,6 +72,19 @@ export class ScheduleStore {
     return { items: rows.slice(0, 50).map(({ cursor: _cursor, ...row }) => row), nextCursor: rows.length > 50 ? rows[49]!.cursor : null };
   }
   reminders(): ScheduleOccurrence[] { return this.reminderPage().items; }
+  recentReminderPage(before?: number): ReminderPage {
+    if (before !== undefined && (!Number.isSafeInteger(before) || before < 1)) invalid('Invalid reminder cursor.');
+    const rows = this.db.prepare(`SELECT delivery_sequence AS cursor,occurrence_id AS id,schedule_id AS scheduleId,due_at AS dueAt,fired_at AS firedAt,text,kind,task_id AS taskId,acknowledged_at AS acknowledgedAt
+      FROM schedule_occurrence WHERE kind='reminder' AND acknowledged_at IS NULL AND delivery_sequence<? ORDER BY delivery_sequence DESC LIMIT 51`)
+      .all(before ?? Number.MAX_SAFE_INTEGER) as (ScheduleOccurrence & { cursor: number })[];
+    return { items: rows.slice(0, 50).reverse().map(({ cursor: _cursor, ...item }) => item), nextCursor: rows.length > 50 ? rows[49]!.cursor : null, order: 'recent' };
+  }
+  currentReminders(ids: string[]): ScheduleOccurrence[] {
+    if (!Array.isArray(ids) || ids.length > 100 || ids.some(id => !uuid(id))) invalid('Choose up to 100 reminder identities.');
+    return this.db.prepare(`SELECT occurrence_id AS id,schedule_id AS scheduleId,due_at AS dueAt,fired_at AS firedAt,text,kind,task_id AS taskId,acknowledged_at AS acknowledgedAt
+      FROM schedule_occurrence WHERE kind='reminder' AND acknowledged_at IS NULL AND occurrence_id IN (SELECT value FROM json_each(?))`)
+      .all(JSON.stringify(ids)) as ScheduleOccurrence[];
+  }
   /** Notification delivery advances independently from the owner's unread reminder pages. */
   deliveries(after = 0): ReminderDeliveryPage {
     if (!Number.isSafeInteger(after) || after < 0) invalid('Invalid reminder delivery cursor.');
