@@ -19,12 +19,12 @@ async function fixture(run: (store: ConversationStore) => void) {
     await rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 }
-function batch(store: ConversationStore, length: number) {
+function batch(store: ConversationStore, length: number, scopeDescription = 'Parser text can omit visual layout.') {
   const values = Array.from({ length: 8 }, (_, index) => {
     const text = `Evidence ${index}. ` + 'Progressive source text 🧠. '.repeat(length).slice(0, length);
     const source = store.knowledge.capture({ id: randomUUID(), causeId: randomUUID(), source: { kind: 'source', origin: 'import', text } });
     const record = index % 2 ? store.knowledge.commit({ id: randomUUID(), causeId: randomUUID(), changes: [{ recordId: randomUUID(), revisionId: randomUUID(), baseRevisionId: null,
-      content: { kind: 'statement', mode: 'inference', text, uncertainty: 'tentative', scope: { mode: 'contextual', basis: 'inferred', description: 'Parser text can omit visual layout.', entities: [source.recordId] } },
+      content: { kind: 'statement', mode: 'inference', text, uncertainty: 'tentative', scope: { mode: 'contextual', basis: 'inferred', description: scopeDescription, entities: [source.recordId] } },
       links: [{ role: 'derived_from', recordId: source.recordId, revisionId: source.revisionId }],
     }] })[0]! : source;
     return store.knowledge.inspectPassage(record.recordId, record.revisionId, 0, text.length)!;
@@ -76,5 +76,54 @@ test('a capable model keeps full independent pages when their aggregate fits, an
     const call = request.messages[2]!;
     const single = { ...request, messages: [...request.messages.slice(0, 2), { ...call, tool_calls: call.tool_calls!.slice(0, 1) }, request.messages[3]!] };
     assert.deepEqual(fitTaskContext(single, { contextLength: 32768 }).messages, single.messages);
+  });
+});
+
+test('fixed tool schemas and owner goal leave room for all eight inspection identities at 32k capacity', async () => {
+  await fixture(store => {
+    const { request } = batch(store, 20000);
+    request.messages[1] = { ...request.messages[1]!, content: 'Owner request with fixed requirements. '.repeat(410) };
+    request.tools = request.tools.map((tool, index) => index ? tool : { ...tool, function: { ...tool.function, description: 'Required tool schema explanation. '.repeat(410) } });
+    const canonical = JSON.stringify(request), fitted = fitTaskContext(request, { contextLength: 32768 });
+    assert.ok(Buffer.byteLength(JSON.stringify(fitted)) <= 49152);
+    const results = fitted.messages.filter(message => message.role === 'tool');
+    assert.equal(results.length, 8);
+    for (const [index, result] of results.entries()) {
+      const value = JSON.parse(String(result.content)), original = JSON.parse(String(request.messages[index + 3]!.content));
+      assert.equal(result.tool_call_id, `read-${index}`);
+      assert.equal(value.recordId, original.recordId); assert.equal(value.revisionId, original.revisionId);
+      assert.equal(value.kind, original.kind); assert.equal(value.origin, original.origin);
+      if (value.inspectionOmitted) {
+        assert.match(value.error, /No evidence text was delivered/); assert.equal(value.retrieval.tool, 'inspect_knowledge');
+        assert.equal(value.retrieval.start, 0); assert.equal(value.qualificationsOmitted, true);
+      } else {
+        assert.ok(value.passages[0].text.length > 0); assert.equal(value.nextOffset, value.passages[0].end);
+        assert.deepEqual(value.content, original.content);
+      }
+    }
+    assert.equal(JSON.stringify(request), canonical);
+    assert.deepEqual(fitted.tools, request.tools); assert.deepEqual(fitted.messages.slice(0, 3), request.messages.slice(0, 3));
+  });
+});
+
+test('irreducible record qualifications produce per-item narrowing receipts without inventing evidence', async () => {
+  await fixture(store => {
+    const { request } = batch(store, 20000, 'Recorded contextual qualification. '.repeat(400));
+    const canonical = JSON.stringify(request), fitted = fitTaskContext(request, { contextLength: 32768 });
+    const results = fitted.messages.filter(message => message.role === 'tool');
+    let omitted = 0;
+    for (const [index, result] of results.entries()) {
+      const value = JSON.parse(String(result.content)), original = JSON.parse(String(request.messages[index + 3]!.content));
+      assert.equal(value.recordId, original.recordId); assert.equal(value.revisionId, original.revisionId);
+      if (value.inspectionOmitted) {
+        omitted++;
+        assert.equal(value.kind, 'statement'); assert.equal(value.qualificationsOmitted, true);
+        assert.match(value.error, /No evidence text was delivered/); assert.equal(value.passages, undefined);
+        assert.deepEqual(value.retrieval, { tool: 'inspect_knowledge', recordId: original.recordId, revisionId: original.revisionId, start: 0 });
+      } else assert.deepEqual(value.content, original.content);
+    }
+    assert.equal(omitted, 4);
+    assert.equal(JSON.stringify(request), canonical);
+    assert.equal(JSON.stringify(fitTaskContext(fitted, { contextLength: 32768 })), JSON.stringify(fitted));
   });
 });

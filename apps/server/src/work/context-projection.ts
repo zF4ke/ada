@@ -51,16 +51,32 @@ function projectInspectionBatch<T extends Request>(request: T, maximumBytes: num
   const results = request.messages.flatMap((message, index) => {
     if (message.role !== 'tool' || !identities.has(message.tool_call_id ?? '')) return [];
     const value = payload(message);
-    return value ? [{ index, value, size: bytes(value) }] : [];
+    if (!value) return [];
+    const passage = Array.isArray(value.passages) ? object(value.passages[0]) : undefined;
+    const priorRetrieval = object(value.retrieval);
+    const start = typeof passage?.start === 'number' ? passage.start : priorRetrieval?.tool === 'inspect_knowledge' && typeof priorRetrieval.start === 'number' ? priorRetrieval.start : undefined;
+    const narrowing = { recordId: value.recordId, revisionId: value.revisionId, kind: value.kind, origin: value.origin,
+      inspectionOmitted: true, qualificationsOmitted: true,
+      error: 'This inspection cannot fit with the current instructions and other reads. No evidence text was delivered. Inspect this exact revision separately or request a narrower range.',
+      retrieval: { tool: 'inspect_knowledge', recordId: value.recordId, revisionId: value.revisionId,
+        ...(start !== undefined ? { start } : {}) } };
+    const minimum = bytes(value) <= bytes(narrowing) ? value : narrowing;
+    return [{ index, value, size: bytes(value), minimum, minimumBytes: bytes(minimum) }];
   });
   if (results.reduce((total, result) => total + result.size, 0) <= maximumBytes) return request;
   const messages = [...request.messages];
-  let remaining = maximumBytes;
+  const minimumBytes = results.reduce((total, result) => total + result.minimumBytes, 0);
+  let remaining = Math.max(0, maximumBytes - minimumBytes);
   // Small receipts keep their full text. Remaining capacity is shared by longer reads.
   for (const [position, result] of [...results].sort((left, right) => left.size - right.size).entries()) {
-    const allowance = Math.max(1, Math.floor(remaining / (results.length - position)));
-    const value = boundedModelToolResult('inspect_knowledge', result.value, allowance, { preserveQualifications: true });
-    remaining -= bytes(value);
+    const allowance = result.minimumBytes + Math.floor(remaining / (results.length - position));
+    let value: unknown;
+    try { value = boundedModelToolResult('inspect_knowledge', result.value, allowance, { preserveQualifications: true }); }
+    catch (error) {
+      if (!(error instanceof ModelError) || error.code !== 'input_limit') throw error;
+      value = result.minimum;
+    }
+    remaining -= bytes(value) - result.minimumBytes;
     if (value !== result.value) messages[result.index] = { ...messages[result.index]!, content: JSON.stringify(value) };
   }
   return { ...request, messages };
@@ -115,7 +131,15 @@ export function fitTaskContext<T extends Request>(request: T, limits: ModelConte
     return message;
   });
   const mandatoryBytes = requestBytes({ ...request, messages: skeleton });
-  if (mandatoryBytes > budget) throw fail();
+  if (mandatoryBytes > budget) {
+    const inspectionBytes = request.messages.reduce((total, message) => {
+      const group = groups.get(message.tool_call_id ?? '');
+      return total + (message.role === 'tool' && group?.index === count - 1 && group.name === 'inspect_knowledge' ? bytes(payload(message)) : 0);
+    }, 0);
+    const narrower = projectInspectionBatch(request, Math.max(0, inspectionBytes - (mandatoryBytes - budget)));
+    if (requestBytes(narrower) < requestBytes(request)) return fitTaskContext(narrower, limits, fraction, messageRatio, preferredInputTokens);
+    throw fail();
+  }
   const workingBudget = Math.max(mandatoryBytes, Math.min(budget, preferredBudget));
   const optionalBudget = Math.max(0, workingBudget - mandatoryBytes) * fraction;
   const previewBudget = Math.max(1, Math.floor(optionalBudget * policy.maximumPreviewFraction));
