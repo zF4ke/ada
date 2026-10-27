@@ -101,8 +101,16 @@ try {
   await page.evaluate(() => { window.fixture.fail=false; });
   await page.getByRole('button', { name: 'Retry', exact: true }).click();
   await page.getByText('Reminders could not load. Try again.').waitFor({ state: 'detached' });
+  for (const width of [390, 640]) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.evaluate(() => { window.fixture.add(); window.fixture.epoch(); });
+    const reminder = page.locator('[data-reminder-id="reminder-52"]'); await reminder.waitFor(); await reminder.hover();
+    const dismiss = reminder.getByRole('button', { name: 'Dismiss reminder', exact: true });
+    assert.equal(await dismiss.evaluate(button => { const box=button.getBoundingClientRect();return document.elementFromPoint(box.x+box.width/2,box.y+box.height/2)?.closest('button')===button; }), true, 'The visible dismiss action must receive pointer input rather than its hidden timestamp.');
+    await dismiss.click(); await reminder.waitFor({ state: 'detached' });
+  }
   assert.deepEqual(errors, []);
-  const report = { passed: true, checks: ['persistent rows','visible due timestamp','newest page behind backlog','latest visibility after 100 chat rows','deliberate history scroll','explicit toast click leaves dismissed/history view','occurrence acknowledgment','older reminder paging','refresh retention','stale server response','failure recovery','keyboard dismissal','narrow overflow','neighbor typography'], typography, visibleBounds };
+  const report = { passed: true, checks: ['persistent rows','visible due timestamp','newest page behind backlog','latest visibility after 100 chat rows','deliberate history scroll','explicit toast click leaves dismissed/history view','occurrence acknowledgment','older reminder paging','refresh retention','stale server response','failure recovery','keyboard dismissal','pointer dismissal at narrow and normal widths','narrow overflow','neighbor typography'], typography, visibleBounds };
   await writeFile(resolve(artifacts, 'report.json'), JSON.stringify(report, null, 2));
   console.log(JSON.stringify(report));
 } finally { await browser.close(); }
