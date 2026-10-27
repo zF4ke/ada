@@ -27,7 +27,7 @@ export async function restoreVersions(directory: string, folder: 'runtime-releas
       const version = metadata.build?.version;
       if (typeof version !== 'string') throw new Error('Release version unavailable.');
       const available = previous || metadata.schema === currentStorageSchema;
-      versions.push({ reference, version, createdAt: manifest.createdAt, previous, available, ...(!available ? { reason: 'This older build needs a separately checked storage migration.' } : {}) });
+      versions.push({ reference, version, createdAt: manifest.createdAt, previous, available, ...(!available ? { reason: 'Older builds requiring a separate storage migration cannot be selected.' } : {}) });
     } catch {
       if (!reference) versions.push({ reference, version: buildIdentity.version, previous, available: false, reason: 'The installed package could not be inspected.' });
       else versions.push({ reference, version: 'Unavailable build', previous, available: false, reason: 'Its retained files or version metadata are unavailable.' });

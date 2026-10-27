@@ -13,9 +13,11 @@ await requireDesktopEntry();
 const directory = await mkdtemp(join(tmpdir(), 'Ada recovery controls ')), fixture = productPreviewFixture();
 fixture.snapshot.tasks = [];
 const current = { id: randomUUID(), hash: 'a'.repeat(64) }, previous = { id: randomUUID(), hash: 'b'.repeat(64) }, older = { id: randomUUID(), hash: 'c'.repeat(64) };
+const unavailableReason = 'Older builds requiring a separate storage migration cannot be selected.';
 const runtime = { selection: { version: 1, current, previous, provisional: false, checkpointId: randomUUID(), adoptedAt: new Date().toISOString() }, build: { version: '0.16.13', commit: null }, changes: [], versions: [
   { reference: previous, version: '0.16.12', previous: true, available: true },
   { reference: older, version: '0.16.11', previous: false, available: true },
+  ...Array.from({ length: 17 }, () => ({ reference: { id: randomUUID(), hash: 'd'.repeat(64) }, version: '0.9.2', previous: false, available: false, reason: unavailableReason })),
 ] };
 const requests = [], instanceId = randomUUID(), token = randomBytes(32).toString('hex');
 let rejectNextRestore = false, applications = [];
@@ -88,6 +90,7 @@ try {
     await page.getByRole('button', { name: 'Restore previous version', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: 'Restore server version', exact: true }); await dialog.waitFor();
     assert.equal(requests.length, 0, 'Opening the picker must not restore anything.');
+    assert.equal(await dialog.getByText(unavailableReason, { exact: true }).count(), 1, 'Repeated unavailable history shares one explanation.');
     await page.screenshot({ path: `artifacts/recovery-controls/restore-${width}.png` });
     await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
     assert.equal(requests.length, 0, 'Cancel must not restore anything.');
