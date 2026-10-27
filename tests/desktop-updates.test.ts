@@ -169,7 +169,7 @@ test('an update build remains cancellable after restart without cancelling unrel
   t.after(() => restarted.close()); await restarted.initialize();
   const operation = restarted.state().pluginOperations![0]!; assert.ok(operation);
   library.host.id = 'changed-host'; await assert.rejects(restarted.cancelUpdate(operation.id), /original update host/); assert.equal(cancelled.length, 0);
-  library.host.id = 'first-host'; await restarted.cancelUpdate(operation.id);
+  library.host.id = 'first-host'; await Promise.all([restarted.cancelUpdate(operation.id), restarted.cancelUpdate(operation.id)]);
   assert.deepEqual(cancelled, [jobId]); assert.equal(library.jobs!.find(item => item.id === unrelated)!.status, 'running'); assert.equal(restarted.state().pluginOperations?.length, 0);
   assert.equal(library.state.active.packages[0]!.package.version, '1.0.0');
 });

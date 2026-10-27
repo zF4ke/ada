@@ -44,6 +44,7 @@ export class UpdateService {
   private cancellationFailure?: unknown;
   private transfers = new Map<string, { jobId: string; host: Host; hostId: string }>();
   private transferCancellations = new Map<string, Promise<void>>();
+  private operationCancellations = new Map<string, Promise<void>>();
   private actionOperations = new Set<string>();
   private operations = new Map<string, PluginUpdateOperation>();
   private operationsLoaded = false;
@@ -133,11 +134,16 @@ export class UpdateService {
   }
   async cancelUpdate(id?: string) {
     if (id) {
+      const pending = this.operationCancellations.get(id); if (pending) return pending;
       const operation = this.operations.get(id); if (!operation) throw new Error('This update operation has finished.');
-      const library = await this.options.library(operation.host); if (library.host.id !== operation.hostId) throw new Error('Reconnect to the original update host before cancelling.');
-      operation.cancelling = true; this.publish();
-      try { await this.options.command({ kind: 'cancel-job', jobId: operation.jobId }, operation.host, operation.hostId); this.operations.delete(id); this.value.notice = 'Update operation stopped.'; await this.saveOperations(); }
-      finally { operation.cancelling = false; this.publish(); }
+      const cancellation = (async () => {
+        const library = await this.options.library(operation.host); if (library.host.id !== operation.hostId) throw new Error('Reconnect to the original update host before cancelling.');
+        operation.cancelling = true; this.publish();
+        try { await this.options.command({ kind: 'cancel-job', jobId: operation.jobId }, operation.host, operation.hostId); this.operations.delete(id); this.value.notice = 'Update operation stopped.'; await this.saveOperations(); }
+        finally { operation.cancelling = false; this.publish(); }
+      })();
+      this.operationCancellations.set(id, cancellation);
+      try { await cancellation; } finally { this.operationCancellations.delete(id); }
       return;
     }
     if (this.value.checking && !this.value.activity) { this.checkController?.abort(); this.revision++; this.checking = undefined; this.value.checking = false; this.publish(); return; }
