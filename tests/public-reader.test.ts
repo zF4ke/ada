@@ -30,6 +30,8 @@ test('a blocked indexed article is read once through hosted Markdown with qualif
  assert.equal(calls.length,2);assert.equal(retained.length,2);
  const request=calls[1]!.init!;assert.equal(request.credentials,'omit');assert.equal(request.redirect,'error');
  assert.equal(new Headers(request.headers).get('DNT'),'1');assert.equal(new Headers(request.headers).get('Authorization'),null);
+ assert.equal(new Headers(request.headers).get('X-Respond-With'),null,'Use provider main-content extraction; forced Markdown bypasses it.');
+ assert.equal(new Headers(request.headers).get('X-Remove-Selector'),'nav,[role="navigation"],[role="banner"],[role="contentinfo"]');
  assert.match(source.hash,/^[a-f0-9]{64}$/);assert.equal((retained[0] as any).contentType,'application/json');
 });
 

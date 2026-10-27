@@ -130,11 +130,11 @@ test('public source reads retain exact originals without interrupting the task w
   const server = createServer((_req, res) => { res.setHeader('Content-Type', 'text/html'); res.end('<html><main><h1>Official fixture</h1><p>Verified version 4.2.</p></main></html>'); });
   await new Promise<void>(done => server.listen(0, '127.0.0.1', done));
   const url = `http://127.0.0.1:${(server.address() as { port: number }).port}/source`;
-  let phase = 0; const sources: { recordId: string; revisionId: string }[] = [];
+  let phase = 0; const sources: { recordId: string; revisionId: string }[] = [], observations: string[] = [];
   const f = await fixture(async request => {
     if (phase++ > 0) {
-      const result = (lastTool(request)!.result.sources as { ok: boolean; text: string; retained: { source: { recordId: string; revisionId: string } } }[])[0]!; assert.equal(result.ok, true);
-      assert.match(result.text, /Verified version 4.2/); sources.push(result.retained.source);
+      const result = (lastTool(request)!.result.sources as { ok: boolean; text: string; retrievedAt: string; retained: { source: { recordId: string; revisionId: string } } }[])[0]!; assert.equal(result.ok, true);
+      assert.match(result.text, /Verified version 4.2/); sources.push(result.retained.source); observations.push(result.retrievedAt);
       const block = JSON.parse(request.messages.at(-1)!.content as string);
       assert.equal(block.knowledge.knowledgeOffer, undefined, 'Raw response retention does not invalidate selected context.');
     }
@@ -143,7 +143,10 @@ test('public source reads retain exact originals without interrupting the task w
   try {
     const command = start('Verify a public source.'); await f.work.command(command);
     await until(async () => (await f.persistence.work('task', command.taskId))?.status === 'completed');
-    assert.equal(sources.length, 2); assert.notEqual(sources[0]!.recordId, sources[1]!.recordId, 'Separate observations retain their retrieval times.');
+    assert.equal(sources.length, 2); assert.deepEqual(sources[0], sources[1], 'Unchanged bytes reuse the immutable document.');
+    assert.notEqual(observations[0], observations[1], 'Separate HTTP receipts retain their own retrieval times.');
+    const reads=(await f.persistence.work('attempts',command.taskId)).filter(attempt=>attempt.adapter==='read_web_sources');
+    assert.equal(reads.length,2);assert.notEqual(reads[0]!.id,reads[1]!.id);
     for (const source of sources) {
       const retained = await f.persistence.knowledge('inspect', source.recordId, source.revisionId);
       assert.equal(retained?.content.kind, 'source'); assert.match(JSON.stringify(retained?.content), /Verified version 4.2/);

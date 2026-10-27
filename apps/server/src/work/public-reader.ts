@@ -65,7 +65,8 @@ export async function readHostedDocument(target: string, signal: AbortSignal, fe
   await checkPublicHost(new URL(normalized).hostname,signal,resolver);
   const transportUrl = `https://r.jina.ai/${normalized}`;
   const response = await fetcher(transportUrl, { method: 'GET', redirect: 'error', credentials: 'omit', signal,
-    headers: { Accept: 'application/json', 'X-Respond-With': 'markdown', 'X-Retain-Images': 'none', 'X-No-Cache': 'true', DNT: '1' } });
+    headers: { Accept: 'application/json', 'X-Remove-Selector': 'nav,[role="navigation"],[role="banner"],[role="contentinfo"]',
+      'X-Retain-Images': 'none', 'X-No-Cache': 'true', DNT: '1' } });
   if (!response.ok) { await response.body?.cancel(); throw new Error(`Hosted reader HTTP ${response.status}.`); }
   let bytes = 0; const chunks: Buffer[] = [];
   if (response.body) for await (const chunk of response.body) {
