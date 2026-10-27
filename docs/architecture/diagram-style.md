@@ -1,6 +1,6 @@
 # Diagram style
 
-The atlas uses Ada's near-black, gray and aqua palette. It shares the product's Segoe UI typography and quiet borders. Color indicates focus rather than decorating every category. The [manual design specification](../design/manual-redesign.md) records the current composition rules after the owner's visual review.
+The atlas uses Ada's near-black, gray and aqua palette. It shares the product's Segoe UI typography and quiet borders. Color indicates focus rather than decorating every category. The [manual design specification](https://github.com/zF4ke/ada/blob/eac514003716afcee3920f24cc680a26ad0b8323/docs/design/manual-redesign.md) records the current composition rules after the owner's visual review.
 
 | Role | Color |
 | --- | --- |

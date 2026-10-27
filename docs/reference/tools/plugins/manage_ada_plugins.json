@@ -1,0 +1,263 @@
+{
+  "type": "function",
+  "function": {
+    "name": "manage_ada_plugins",
+    "description": "Install, update, enable, disable or uninstall an Ada package requested by the owner. Use the exact generation and package identity returned by inspect_ada_plugins. Installation acquires immutable bytes without enabling. Enabling requires explicit grants from the manifest; updates preserve existing grants. Credentials and retained state survive disable/uninstall. Source or compiled UI changes stage a verified release and return pending.prepared; deploy its exact release separately with task-fenced request_engine_change. This operation never adopts source changes itself. Call alone. Owner tasks only.",
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "action",
+        "expectedGeneration"
+      ],
+      "properties": {
+        "action": {
+          "enum": [
+            "install",
+            "update",
+            "enable",
+            "disable",
+            "uninstall",
+            "cancel-pending",
+            "cancel-job"
+          ]
+        },
+        "expectedGeneration": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "pendingId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "jobId": {
+          "type": "string",
+          "pattern": "^[a-f0-9-]{36}$"
+        },
+        "package": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "version",
+            "digest"
+          ],
+          "properties": {
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2048
+            },
+            "version": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2048
+            },
+            "digest": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            }
+          }
+        },
+        "source": {
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "kind",
+                "path"
+              ],
+              "properties": {
+                "kind": {
+                  "const": "local"
+                },
+                "path": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2048
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "kind",
+                "path"
+              ],
+              "properties": {
+                "kind": {
+                  "const": "archive"
+                },
+                "path": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2048
+                },
+                "sha256": {
+                  "type": "string",
+                  "pattern": "^[a-f0-9]{64}$"
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "kind",
+                "url"
+              ],
+              "properties": {
+                "kind": {
+                  "const": "git"
+                },
+                "url": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2048
+                },
+                "commit": {
+                  "type": "string",
+                  "pattern": "^[a-f0-9]{40}$"
+                },
+                "ref": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2048
+                },
+                "subdirectory": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2048
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "kind",
+                "catalog",
+                "id",
+                "version"
+              ],
+              "properties": {
+                "kind": {
+                  "const": "catalog"
+                },
+                "catalog": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2048
+                },
+                "id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2048
+                },
+                "version": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2048
+                }
+              }
+            }
+          ]
+        },
+        "disableDependents": {
+          "type": "boolean",
+          "description": "Only for uninstall. Set true only after the owner explicitly authorizes disabling this package and its enabled dependents together."
+        },
+        "grants": {
+          "type": "array",
+          "uniqueItems": true,
+          "maxItems": 64,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          }
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "action": {
+                "enum": [
+                  "enable",
+                  "disable",
+                  "update",
+                  "uninstall"
+                ]
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "package"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "action": {
+                "const": "install"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "source"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "action": {
+                "const": "enable"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "grants"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "action": {
+                "const": "cancel-pending"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "pendingId"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "action": {
+                "const": "cancel-job"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "jobId"
+            ]
+          }
+        }
+      ]
+    }
+  }
+}

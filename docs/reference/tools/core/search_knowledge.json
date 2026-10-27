@@ -2,11 +2,66 @@
   "type": "function",
   "function": {
     "name": "search_knowledge",
-    "description": "Request another knowledge offer for this task, preserving current selections as direct references. Candidate limits apply to one search, not total investigation. Call alone.",
+    "description": "Expand unresolved memory facets in a single batch. Supply the current receiptId to carry cumulative budgets and checked evidence. Current selections remain direct references. A bounded search never proves exhaustive relevance. Call alone.",
     "parameters": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "receiptId": {
+          "type": "string"
+        },
+        "facets": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "description": "Batch unresolved parts of the question. Aliases are search alternatives, never proof of identity. Do not mark relevance or coverage complete from ranking alone.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "query"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100
+              },
+              "query": {
+                "type": "string",
+                "maxLength": 64000
+              },
+              "aliases": {
+                "type": "array",
+                "maxItems": 4,
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 1000
+                }
+              },
+              "directIds": {
+                "type": "array",
+                "maxItems": 128,
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "at": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          }
+        },
+        "topic": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "Opt into experimental exact-passage briefs for this recurring topic. Direct search is the default. No summary model is called."
+        },
         "query": {
           "type": "string",
           "maxLength": 64000

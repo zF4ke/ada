@@ -1,0 +1,56 @@
+{
+  "type": "function",
+  "function": {
+    "name": "inspect_ada_plugins",
+    "description": "Inspect Ada's package library on this server host. Returns exact identities, enabled grants, pending release preparation, progress and repair evidence without executing package code or accessing accounts. Optional package returns declared contributions and acquisition origin. Optional catalog reads a bounded HTTPS catalog. Set development true before developing Ada features to read plugin capabilities, limits and the choice between contributions, source patches and core fixes. Pagination applies to installed packages. Owner tasks only. Call alone.",
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "development": {
+          "type": "boolean"
+        },
+        "package": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "version",
+            "digest"
+          ],
+          "properties": {
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2048
+            },
+            "version": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2048
+            },
+            "digest": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            }
+          }
+        },
+        "catalog": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2048
+        },
+        "offset": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 20
+        }
+      },
+      "required": []
+    }
+  }
+}

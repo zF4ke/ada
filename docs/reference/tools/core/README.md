@@ -23,11 +23,11 @@ Open a schema for its full description and exact input contract.
 | [`list_skills`](list_skills.json) | Discover conventional installed SKILL.md instructions in known project and global skill roots. |
 | [`read_file`](read_file.json) | Read a UTF-8 workspace file. |
 | [`read_skill`](read_skill.json) | Read a discovered skill or its UTF-8 reference file progressively. |
-| [`read_task_history`](read_task_history.json) | Read durable execution evidence for this task, including results no longer in working context. |
+| [`read_task_history`](read_task_history.json) | Read durable execution evidence for this task or an inherited source task, including results no longer in working context. |
 | [`report_task_progress`](report_task_progress.json) | Send the owner a useful finding or interim answer in Messages while this task continues. |
 | [`revise_knowledge`](revise_knowledge.json) | Create or revise evidence-backed statements, relationships, experiences, or groups. |
 | [`run_shell`](run_shell.json) | Run Windows PowerShell 5.1 in this task workspace, initially with ErrorActionPreference Stop. |
-| [`search_knowledge`](search_knowledge.json) | Request another knowledge offer for this task, preserving current selections as direct references. |
+| [`search_knowledge`](search_knowledge.json) | Expand unresolved memory facets in a single batch. |
 | [`select_knowledge`](select_knowledge.json) | Commit selection for the current knowledge offer. |
 | [`wait_for_update`](wait_for_update.json) | Wait quietly before checking an authorized source again. |
 | [`web_search`](web_search.json) | Search the web using the owner-configured Serper account. |

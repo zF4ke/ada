@@ -24,4 +24,4 @@ An existing TXT, JSON or CSV export still works through [Memory import](memory.m
 
 Use **Replace Discord token** or **Disconnect** in the same Settings section. Disconnect clears the saved credential and cancels active reads. It does not delete previously captured sources. Use Memory deletion for retained content you want removed.
 
-The adapter, private credential storage, Settings controls and task tools are verified with fake responses and disposable Windows data. No live Discord account has been qualified by those tests. See the [implementation investigation](../research/discord-read-only-connection-2026-10-16.md) for endpoint and coverage limits.
+The adapter, private credential storage, Settings controls and task tools are verified with fake responses and disposable Windows data. No live Discord account has been qualified by those tests. See the [implementation investigation](https://github.com/zF4ke/ada/blob/eac514003716afcee3920f24cc680a26ad0b8323/docs/research/discord-read-only-connection-2026-10-16.md) for endpoint and coverage limits.

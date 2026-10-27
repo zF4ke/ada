@@ -1,6 +1,6 @@
 # Component reference
 
-[System maps](system-map.md) | [Feature directory](../guide/features.md) | [Tool contracts](../guide/tool-reference.md) | [Class inventory](class-inventory.md)
+[System maps](system-map.md) | [Feature directory](../guide/features.md) | [Tool contracts](../guide/tool-reference.md) | [Class inventory](https://github.com/zF4ke/ada/blob/eac514003716afcee3920f24cc680a26ad0b8323/docs/architecture/class-inventory.md)
 
 Use this page to find the implementation behind a diagram. The guides explain controls and setup.
 
@@ -37,7 +37,7 @@ Retrieval proposes candidates. The model selects exact revisions for a purpose, 
 
 Routine reviews are quiet. An insight must reference current selected evidence and actual review triggers. Chat dismissal and Windows notification receipts are independent; neither deletes the underlying knowledge.
 
-Search discovery and action validation have different costs. Discovery keeps an exact eligible-count aggregate and ranks matching references. Dispatch checks only the activation's references and current obligations. Shared [SQL statements](../../apps/server/src/statements.ts) reuse fixed templates with bound values on the owning database connection. Evidence traversal starts from the affected revisions, so inspecting one selected source does not scan every retained source. [Measured redesign and remaining costs](../research/harness-efficiency-pipelines-2026-10-09.md).
+Search discovery and action validation have different costs. Discovery keeps an exact eligible-count aggregate and ranks matching references. Dispatch checks only the activation's references and current obligations. Shared [SQL statements](../../apps/server/src/statements.ts) reuse fixed templates with bound values on the owning database connection. Evidence traversal starts from the affected revisions, so inspecting one selected source does not scan every retained source. [Measured redesign and remaining costs](https://github.com/zF4ke/ada/blob/eac514003716afcee3920f24cc680a26ad0b8323/docs/research/harness-efficiency-pipelines-2026-10-09.md).
 
 A relationship revision owns participant links and original-source evidence with distinct roles. Evidence and task links alone do not create a semantic relationship. Persistence and model review checks cover accepted relationships, scoped connections and duplicate corroboration. These checks do not imply that every owner source has been processed or that a sparse graph needs invented links.
 

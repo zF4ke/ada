@@ -14,7 +14,7 @@ Model instructions live in Markdown and are imported as text at build time. Rebu
 
 `writing.md` applies to all Ada-authored text on these paths, including replies, questions, summaries, review findings and messages to other people through task tools. It combines clear-writing preferences with context-sensitive voice guidance. Short ordinary replies and silence are valid; humor is responsive rather than a default performance. Required authorship disclosures remain intact. It is bundled directly; reading an installed unslop skill is not required for ordinary replies. Test requests and internal protocol probes have their own instructions. Following a prompt is model behavior, so inclusion alone does not prove compliance.
 
-Owner-facing tool fields follow the same writing guidance. Review summaries explain the actual notes and changes in plain language. Operation IDs belong in `finish_task.evidence`; record and revision references stay in structured evidence and retained history rather than routine summaries. The [October 9 writing check](../../docs/research/memory-review-writing-2026-10-09.md) records the confusing installed output and a genuine review after this clarification.
+Owner-facing tool fields follow the same writing guidance. Review summaries explain the actual notes and changes in plain language. Operation IDs belong in `finish_task.evidence`; record and revision references stay in structured evidence and retained history rather than routine summaries. The [October 9 writing check](https://github.com/zF4ke/ada/blob/eac514003716afcee3920f24cc680a26ad0b8323/docs/research/memory-review-writing-2026-10-09.md) records the confusing installed output and a genuine review after this clarification.
 
 ## Runtime prompts
 

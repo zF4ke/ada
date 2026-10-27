@@ -35,4 +35,4 @@ A restore reconciles newer owner input, Stop intent, deletion markers and comple
 
 The actual contracts live in [protocol types](../../packages/protocol/src/index.ts), [persistence requests](../../apps/server/src/persistence.ts), [worker dispatch](../../apps/server/src/worker.ts), [conversation store](../../apps/server/src/conversation/store.ts), [work store](../../apps/server/src/work/store.ts) and [knowledge store](../../apps/server/src/knowledge/store.ts).
 
-See [task execution](implemented-work.md), [schema boundaries](schema-notes.md) and [validation](validation-plan.md). The separate schema proposal is not an applied migration.
+See [task execution](implemented-work.md), [schema boundaries](schema-notes.md) and [validation](validation-plan.md). Applied schema changes live in the versioned SQL migrations.

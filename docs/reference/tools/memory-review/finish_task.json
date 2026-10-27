@@ -6,6 +6,96 @@
     "parameters": {
       "type": "object",
       "properties": {
+        "recall": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "receiptId",
+            "used"
+          ],
+          "description": "For a memory answer, identify the exact evidence actually used and the support or gaps for the requested facets. Retrieved candidates do not by themselves establish support.",
+          "properties": {
+            "receiptId": {
+              "type": "string",
+              "minLength": 1
+            },
+            "used": {
+              "type": "array",
+              "maxItems": 256,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "recordId",
+                  "revisionId"
+                ],
+                "properties": {
+                  "recordId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "revisionId": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                }
+              }
+            },
+            "facets": {
+              "type": "array",
+              "maxItems": 8,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "id",
+                  "status",
+                  "evidence"
+                ],
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "status": {
+                    "enum": [
+                      "supported",
+                      "inferred",
+                      "unresolved",
+                      "not-found"
+                    ]
+                  },
+                  "evidence": {
+                    "type": "array",
+                    "maxItems": 256,
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "recordId",
+                        "revisionId"
+                      ],
+                      "properties": {
+                        "recordId": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "revisionId": {
+                          "type": "string",
+                          "minLength": 1
+                        }
+                      }
+                    }
+                  },
+                  "reason": {
+                    "type": "string",
+                    "maxLength": 2000
+                  }
+                }
+              }
+            }
+          }
+        },
         "summary": {
           "type": "string"
         },

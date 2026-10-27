@@ -16,7 +16,7 @@ Three alternating runs per mechanism each performed ten expansion, reversal and 
 | Working set across measured runs | 393.95–398.73 MiB | 397.02–399.45 MiB |
 | Input and focus assertions | Passed | Passed |
 
-The measured region advantage is about 2%, below the frozen 20% replacement threshold. It also lacks equivalent native rounded edges and bottom-edge manual resizing. Native bounds remain the production choice. Timing here measures callback scheduling and API calls; it does not measure compositor presentation. The raw samples are retained locally in `artifacts/geometry/comparison-packaged-20260930.json`; the compact [result](windows-geometry-result.json) is checked in.
+The measured region advantage is about 2%, below the frozen 20% replacement threshold. It also lacks equivalent native rounded edges and bottom-edge manual resizing. Native bounds remain the production choice. Timing here measures callback scheduling and API calls; it does not measure compositor presentation. The raw samples are retained locally in `artifacts/geometry/comparison-packaged-20260930.json`; the compact [result](https://github.com/zF4ke/ada/blob/eac514003716afcee3920f24cc680a26ad0b8323/docs/testing/windows-geometry-result.json) is checked in.
 
 Run sequentially after other native checks:
 

@@ -1,6 +1,6 @@
 # Development output
 
-Keep current source, maintained guides, ADRs and release verification. Dated research is evidence, not current setup instructions; link it where its findings still matter.
+Keep current source, maintained guides, ADRs and release verification. Superseded investigations and diagrams belong in Git history. Use immutable commit links when their evidence still matters.
 
 Use disposable profiles for tests. Close their processes and remove generated installations, extracted packages and dependency copies in `finally`. Keep a small report and the minimal reproduction when a failure needs investigation. Retaining an entire test home is an explicit debugging choice.
 

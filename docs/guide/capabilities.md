@@ -40,7 +40,7 @@ When you speak, Ada requests the current screen and selects older frames spread 
 
 The compact sharing window has preparation feedback, a blinking indicator and a red **Stop sharing** button. Scrub the timeline or hover it to preview a frame. Keyboard arrows and touch work too. Each preview distinguishes locally captured frames from frames uploaded to Ada. An upload marker does not prove the model has finished inspecting that frame.
 
-Sharing captures no audio. [The screen-sharing comparison](../research/screen-sharing-live-video-2026-10-15.md) explains sampled images versus persistent live inference.
+Sharing captures no audio. [The screen-sharing comparison](https://github.com/zF4ke/ada/blob/eac514003716afcee3920f24cc680a26ad0b8323/docs/research/screen-sharing-live-video-2026-10-15.md) explains sampled images versus persistent live inference.
 
 For requested computer work, Ada can find registered and packaged application executables without opening them, list windows, select a returned identity and capture a fresh observation. Optional accessibility descriptions provide control names and rectangles when the app exposes them.
 

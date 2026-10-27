@@ -1,4 +1,5 @@
-import { mkdir, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readdir, realpath, rm, writeFile } from 'node:fs/promises';
+import { join, resolve, sep } from 'node:path';
 import { workTools } from '../apps/server/src/work/tools.ts';
 import { knowledgeTools, knowledgeWriteTool, consolidationTool, memoryInsightTool } from '../apps/server/src/knowledge/tools.ts';
 import { memoryReviewAdapters } from '../apps/server/src/knowledge/review-jobs.ts';
@@ -8,9 +9,14 @@ import { registeredDeferredTools, resolveToolDiscovery, taskToolCatalog } from '
 import type { ToolSchema } from '../apps/server/src/models/request.ts';
 
 async function reference(id: string, title: string, tools: ToolSchema[]) {
+  if (!/^[a-z][a-z0-9-]*$/.test(id)) throw new Error('Invalid generated tool family.');
   const directory = `docs/reference/tools/${id}`;
   await mkdir(directory, { recursive: true });
+  const expected = resolve('docs/reference/tools'), actual = await realpath(directory);
+  if (!(await lstat(directory)).isDirectory() || (await lstat(directory)).isSymbolicLink() || !actual.startsWith(expected + sep)) throw new Error('Linked tool-reference output.');
   const entries = [...new Map(tools.map(tool => [tool.function.name, tool])).values()].sort((a, b) => a.function.name.localeCompare(b.function.name));
+  const names = new Set(entries.map(tool => `${tool.function.name}.json`));
+  for (const file of await readdir(directory, { withFileTypes: true })) if (file.isFile() && file.name.endsWith('.json') && !names.has(file.name)) await rm(join(directory, file.name));
   const lines = [`# ${title}`, '', '[Tool directory](../../../guide/tool-reference.md)', '',
     'Open a schema for its full description and exact input contract.', '', '| Tool | Purpose |', '| --- | --- |'];
   for (const tool of entries) {
@@ -28,6 +34,16 @@ async function main() {
   const taskTools = taskToolCatalog(eligible, registeredDeferredTools());
   const initialTools = taskToolCatalog(eligible);
   const families = resolveToolDiscovery({}, eligible).families;
+  const root = resolve('docs/reference/tools'); await mkdir(root, { recursive: true });
+  if ((await lstat(root)).isSymbolicLink() || await realpath(root) !== root) throw new Error('Linked tool-reference root.');
+  const familyIds = new Set(['core', 'memory-review', 'conversation', ...families.map(family => family.id)]);
+  for (const entry of await readdir(root, { withFileTypes: true })) if (entry.isDirectory() && !entry.isSymbolicLink() && !familyIds.has(entry.name)) {
+    const path = resolve(root, entry.name);
+    if (!path.startsWith(root + sep) || await realpath(path) !== path) throw new Error('Unexpected tool-reference directory.');
+    const files = await readdir(path, { withFileTypes: true });
+    if (!files.every(file => file.isFile() && (file.name === 'README.md' || file.name.endsWith('.json')))) throw new Error('Unrecognized content in an obsolete tool-reference family.');
+    await rm(path, { recursive: true });
+  }
   const reviewTools = [...eligible, memoryInsightTool].filter(tool => memoryReviewAdapters.has(tool.function.name));
   const deferred = new Set(families.flatMap(family => family.tools));
   const indexes = [await reference('core', 'Core task tools', taskTools.filter(tool => !deferred.has(tool.function.name)))];
@@ -36,7 +52,7 @@ async function main() {
   indexes.push(await reference('conversation', 'Conversation reads and handling', interpretationTools));
   const lines = ['# Structured tool reference', '', '[Guide index](../README.md) | [Using capabilities](capabilities.md)', '',
     'These are model-facing tools, not commands the owner must memorize. Use the guides for ordinary requests.', '',
-    `The catalog contains ${new Set(taskTools.map(tool => tool.function.name)).size} task tools. Normal execution starts with ${initialTools.length} schemas before request-specific filtering. Specialized tools load through discover_tools.`, '',
+    `The base host catalog contains ${new Set(taskTools.map(tool => tool.function.name)).size} task tools. Normal execution starts with ${initialTools.length} schemas before request-specific filtering. Specialized tools load through discover_tools. Enabled plugins add their own tools and current schemas.`, '',
     '## Browse contracts', '', '| Group | Schemas |', '| --- | --- |', ...indexes, '',
     '## Context and authority', '',
     'Knowledge selection, memory review and history handoff each have a restricted menu. A handoff preserves discovered tools when normal execution resumes.', '',

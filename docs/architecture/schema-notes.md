@@ -1,6 +1,6 @@
 # Schema and validation boundaries
 
-The applied schema is defined by [migration files](../../apps/server/src/migration.sql) and the [current storage schema identity](../../packages/protocol/src/storage-schema.ts). The separate [schema.sql](schema.sql) is an executable design artifact, not an applied migration.
+The applied schema is defined by [migration files](../../apps/server/src/migration.sql) and the [current storage schema identity](../../packages/protocol/src/storage-schema.ts). Schema changes live beside their versioned forward and reverse migrations.
 
 ## Database constraints
 

@@ -257,6 +257,29 @@
                     "type": "string",
                     "minLength": 1
                   },
+                  "summary": {
+                    "type": "string",
+                    "description": "A short owner-facing sentence, usually under 100 characters, describing the work. Keep execution instructions, evidence IDs and provenance in goal."
+                  },
+                  "contextFrom": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "taskId",
+                      "revision"
+                    ],
+                    "description": "Inherit completed task context for an actual follow-up. Use only a task marked reusableContext. Preserve its old answer; create a new task for this request. Similar topics alone do not justify inheritance.",
+                    "properties": {
+                      "taskId": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "revision": {
+                        "type": "integer",
+                        "minimum": 1
+                      }
+                    }
+                  },
                   "coordinateWith": {
                     "type": "array",
                     "maxItems": 20,
@@ -1336,6 +1359,96 @@
                 "minimum": 0,
                 "maximum": 63,
                 "description": "Required when content.kind is statement. The zero-based index of its note or tentative consequence in this response. Never point to a reply. The statement and consequence must cite the same source span."
+              }
+            }
+          }
+        },
+        "recall": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "receiptId",
+            "used"
+          ],
+          "description": "For a memory answer, identify the exact evidence actually used and the support or gaps for the requested facets. Retrieved candidates do not by themselves establish support.",
+          "properties": {
+            "receiptId": {
+              "type": "string",
+              "minLength": 1
+            },
+            "used": {
+              "type": "array",
+              "maxItems": 256,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "recordId",
+                  "revisionId"
+                ],
+                "properties": {
+                  "recordId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "revisionId": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                }
+              }
+            },
+            "facets": {
+              "type": "array",
+              "maxItems": 8,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "id",
+                  "status",
+                  "evidence"
+                ],
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "status": {
+                    "enum": [
+                      "supported",
+                      "inferred",
+                      "unresolved",
+                      "not-found"
+                    ]
+                  },
+                  "evidence": {
+                    "type": "array",
+                    "maxItems": 256,
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "recordId",
+                        "revisionId"
+                      ],
+                      "properties": {
+                        "recordId": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "revisionId": {
+                          "type": "string",
+                          "minLength": 1
+                        }
+                      }
+                    }
+                  },
+                  "reason": {
+                    "type": "string",
+                    "maxLength": 2000
+                  }
+                }
               }
             }
           }

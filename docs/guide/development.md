@@ -82,6 +82,6 @@ Use fake local servers for protocol tests. Never automatically load a local mode
 
 Saved self-change evaluators run on a private Windows desktop, including their child processes. Missing isolation proof blocks execution. For an existing Node-based native UI check, run `node scripts/native-background-check.mjs <script> [arguments...]` from its candidate directory. The wrapper defaults to a two-minute timeout and releases its process tree on cancellation.
 
-Private desktops preserve native window coordinates and rendering without taking the owner's foreground focus. Their work area excludes the owner's taskbar. Saved reports mark that scope and do not claim to verify the owner's desktop placement, global hotkeys or physical input. See [native background check evidence](../research/native-background-check-2026-10-16.md).
+Private desktops preserve native window coordinates and rendering without taking the owner's foreground focus. Their work area excludes the owner's taskbar. Saved reports mark that scope and do not claim to verify the owner's desktop placement, global hotkeys or physical input. See [native background check evidence](https://github.com/zF4ke/ada/blob/eac514003716afcee3920f24cc680a26ad0b8323/docs/research/native-background-check-2026-10-16.md).
 
 Commit before `npm run installer`. Packaging rejects a source mismatch and preserves adopted source. Follow [Versioning](../versioning.md) for release decisions.

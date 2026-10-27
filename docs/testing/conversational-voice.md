@@ -1,6 +1,6 @@
 # Check conversational voice
 
-The owner reported repeated jokes and snark in an older-build Discord trial. Prose cleanup did not address when Ada should joke, answer plainly or stay quiet. The shared [writing guidance](../../resources/prompts/writing.md) now covers that choice for owner replies and messages to other people. It preserves authorship disclosure and task authority. The [research](../research/conversational-voice-2026-10-17.md) compares relevant guidance and tools without adding a persona framework or an editor-model call to every message.
+The owner reported repeated jokes and snark in an older-build Discord trial. Prose cleanup did not address when Ada should joke, answer plainly or stay quiet. The shared [writing guidance](../../resources/prompts/writing.md) now covers that choice for owner replies and messages to other people. It preserves authorship disclosure and task authority. The [research](https://github.com/zF4ke/ada/blob/eac514003716afcee3920f24cc680a26ad0b8323/docs/research/conversational-voice-2026-10-17.md) compares relevant guidance and tools without adding a persona framework or an editor-model call to every message.
 
 ## Small comparison, 17 October 2026
 

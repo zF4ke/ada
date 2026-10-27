@@ -174,7 +174,7 @@ Computer-use feedback belongs to the interactive task, including the model's nex
 
 ## Experimental navigation and appearance
 
-The October 2026 experiment covers every desktop destination and the secondary windows. [The design brief](experimental-ui-2026-10.md) records its intent; [research](../research/ada-ui-redesign-2026-10-25.md) records sources and measured limitations. Owner acceptance is separate from implementation and automated checks.
+The October 2026 experiment covers every desktop destination and the secondary windows. [The design brief](https://github.com/zF4ke/ada/blob/eac514003716afcee3920f24cc680a26ad0b8323/docs/design/experimental-ui-2026-10.md) records its intent; [research](https://github.com/zF4ke/ada/blob/eac514003716afcee3920f24cc680a26ad0b8323/docs/research/ada-ui-redesign-2026-10-25.md) records sources and measured limitations. Owner acceptance is separate from implementation and automated checks.
 
 Memory has Library, Imports, Connections and Review destinations. Records and apps open focused reading pages with a named Back action. Preserve the current conversation draft throughout navigation. Use balanced peer navigation at narrow widths, not one stranded tab on a second line.
 
