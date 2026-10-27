@@ -10,7 +10,7 @@ const previewPolicy = {
 } as const;
 
 const prose = new Set(['text', 'content', 'summary', 'goal', 'label', 'description', 'reason', 'qualification', 'waitReason', 'error', 'message', 'quote', 'query']);
-const optionalArrays = new Set(['items', 'candidates', 'guidance', 'observations', 'progress', 'claims', 'records', 'interpretations', 'passages', 'gaps', 'facets', 'references', 'unreadDependencies']);
+const optionalArrays = new Set(['items', 'candidates', 'guidance', 'observations', 'progress', 'claims', 'records', 'interpretations', 'passages', 'gaps', 'facets', 'references', 'unreadDependencies', 'hydrationOmissions']);
 const lookup: Record<string, string> = {
   conversation_history: 'Use conversation_history with the query, direction and nextCursor to read omitted entries. Text previews retain commandId and sequence. Search knowledge for the original source text and inspect its exact revision for longer evidence.',
   search_knowledge: 'Use inspect_knowledge with exact recordId, revisionId and passage offsets to read original evidence. Search again with directIds for omitted candidates.',

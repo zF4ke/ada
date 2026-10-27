@@ -2,7 +2,7 @@ import { knowledgeForModel } from '../knowledge/presentation.ts';
 import type { parseModelRequest } from '../models/request.ts';
 import { imageContextPolicy } from '../models/input-size.ts';
 import { boundConversationContext } from './context.ts';
-import { boundedInterpreterToolResult } from './tool-result.ts';
+import { boundedInterpreterToolResult, interpreterReadResult } from './tool-result.ts';
 import { bootstrapKnowledgeBytes, nextOptionalContextFraction, conversationContextPolicy, interpreterToolResultBytes } from '../models/context-budget.ts';
 
 type Request = ReturnType<typeof parseModelRequest>;
@@ -28,7 +28,7 @@ export function fitInterpretationContext(request: Request, window: number | unde
   request = { ...request, messages: request.messages.map(message => {
     const name = message.tool_call_id && calls.get(message.tool_call_id);
     if (message.role !== 'tool' || !name || typeof message.content !== 'string') return message;
-    try { return { ...message, content: JSON.stringify(boundedInterpreterToolResult(name, JSON.parse(message.content), interpreterToolResultBytes(window, 1))) }; }
+    try { return { ...message, content: JSON.stringify(interpreterReadResult(name, JSON.parse(message.content), interpreterToolResultBytes(window, 1)).value) }; }
     catch (error) { if (error instanceof SyntaxError) return message; throw error; }
   }) };
   return boundConversationContext(request, window, output, { optionalFraction: fraction,

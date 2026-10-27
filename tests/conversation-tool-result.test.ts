@@ -3,6 +3,19 @@ import assert from 'node:assert/strict';
 import { boundedInterpreterToolResult } from '../apps/server/src/conversation/tool-result.ts';
 import { readConversationTool } from '../apps/server/src/conversation/retrieval.ts';
 import type { RecallReceipt } from '../packages/protocol/src/retrieval.ts';
+import { randomUUID } from 'node:crypto';
+
+test('expanded search hydration audits fit a bounded preview and retain omission counts', () => {
+  const value = { memorySequence: 7, guidance: [], candidates: [{ record: { recordId: randomUUID(), revisionId: randomUUID(), kind: 'source', content: { kind: 'source', text: 'A useful source.' }, links: [] } }],
+    coverage: { limited: true, hydrationOmissions: Array.from({ length: 181 }, () => ({ recordId: randomUUID(), revisionId: randomUUID(), requiredBy: [randomUUID()], reasons: ['related'] })) } };
+  const before = JSON.stringify(value);
+  const result = boundedInterpreterToolResult('search_knowledge', value, 16384) as typeof value & { coverage: { hydrationOmissionsOmitted: number } };
+  assert.ok(Buffer.byteLength(JSON.stringify(result)) <= 16384);
+  assert.ok(result.coverage.hydrationOmissions.length > 0);
+  assert.equal(result.coverage.hydrationOmissions.length + result.coverage.hydrationOmissionsOmitted, 181);
+  assert.equal(result.coverage.limited, true); assert.equal(JSON.stringify(value), before);
+  assert.equal(result.candidates[0]!.record.revisionId, value.candidates[0]!.record.revisionId);
+});
 
 test('smaller previews add omitted references to the earlier omission count', () => {
   const value = { references: Array.from({ length: 20 }, (_, index) => ({ recordId: `${'r'.repeat(60)}-${index}`, revisionId: `${'v'.repeat(60)}-${index}` })), referencesOmitted: 30 };

@@ -5,7 +5,7 @@ import type { FollowThroughJob } from './store.ts';
 import type { SemanticIndex } from '../knowledge/indexer.ts';
 import { interpretationTools } from './tools.ts';
 import { readConversationTool } from './retrieval.ts';
-import { boundedInterpreterToolResult } from './tool-result.ts';
+import { interpreterReadResult } from './tool-result.ts';
 import { interpreterToolResultBytes } from '../models/context-budget.ts';
 import { followThroughPolicy } from './follow-through-policy.ts';
 
@@ -41,8 +41,10 @@ export async function followThroughReads(persistence: FollowThroughPersistence, 
           ? `Describe concrete unfinished work with a nonempty goal of at most ${followThroughPolicy.maximumContinuationGoalCharacters} characters and reason of at most ${followThroughPolicy.maximumContinuationReasonCharacters} characters. No work was started.`
           : 'Use available read-only tools, or request_task_continuation alone for unresolved original work. No action was performed.') } } };
     rejected ||= read.rejected;
+    const presented = interpreterReadResult(tool.name, read.value, resultBytes);
+    rejected ||= presented.rejected;
     messages.push({ role: 'tool', tool_call_id: tool.id,
-      content: JSON.stringify(boundedInterpreterToolResult(tool.name, read.value, resultBytes)) });
+      content: JSON.stringify(presented.value) });
   }
   return { messages, rejected };
 }

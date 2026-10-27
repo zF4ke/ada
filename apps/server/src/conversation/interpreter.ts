@@ -19,7 +19,7 @@ import type { SemanticIndex } from '../knowledge/indexer.ts';
 import { retryableFailure, modelRetryDelay, restartedInference, connectionRetryDelay, codexQuotaExhausted } from '../models/retry.ts';
 import { ModelError } from '../models/json.ts';
 import { fitInterpretationContext, shrinkInterpretationContext } from './context-policy.ts';
-import { boundedInterpreterToolResult } from './tool-result.ts';
+import { interpreterReadResult } from './tool-result.ts';
 import { interpreterToolResultBytes } from '../models/context-budget.ts';
 import { modelOutputReserve, type ModelContextLimits } from '../models/context-limits.ts';
 import { modelRepairPolicy, semanticRepairExhausted } from '../models/repair-policy.ts';
@@ -169,8 +169,9 @@ export class ConversationInterpreter extends EventEmitter {
           this.activity.stage(job, 'retrieving', tool.name);
           const { value, rejected } = await readConversationTool(this.persistence, tool, job, this.control.signal, this.retrieval);
           rejectedRead ||= rejected;
-          const presented = resultBytes ? boundedInterpreterToolResult(tool.name, value, resultBytes) : knowledgeToolResultForModel(tool.name, value);
-          messages.push({ role: 'tool', tool_call_id: tool.id, content: JSON.stringify(presented) });
+          const presented = resultBytes ? interpreterReadResult(tool.name, value, resultBytes) : { value: knowledgeToolResultForModel(tool.name, value), rejected: false };
+          rejectedRead ||= presented.rejected;
+          messages.push({ role: 'tool', tool_call_id: tool.id, content: JSON.stringify(presented.value) });
         }
         const repairs = rejectedRead ? (job.request!.semanticRepairs ?? 0) + 1 : 0;
         if (rejectedRead && semanticRepairExhausted(job.request!.semanticRepairs ?? 0)) {
