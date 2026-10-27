@@ -114,7 +114,7 @@ function previewReceipt(value: Record<string, unknown>, message: ChatMessage, ma
 }
 
 /** Project old successful result bodies; stored evidence and native provider continuations stay exact. */
-export function projectTaskHistory<T extends { messages: ChatMessage[]; tools: ToolSchema[] }>(request: T, recoveredBudget?: number): T {
+export function projectTaskHistory<T extends { messages: ChatMessage[]; tools: ToolSchema[] }>(request: T, recoveredBudget?: number, recentResultBytes: number = taskHistoryPolicy.maximumResultBytes): T {
   if (!request.tools.some(tool => tool.function.name === 'read_task_history')) return request;
   const { groups, count: groupCount } = taskToolGroups(request.messages);
   const recovered = retainedTaskEvidence(request.messages, recoveredBudget);
@@ -142,8 +142,9 @@ export function projectTaskHistory<T extends { messages: ChatMessage[]; tools: T
     const receipt = omittedTaskReceipt(value);
     if (!receipt) continue;
     const originalBytes = bytes(message);
-    if (originalBytes > taskHistoryPolicy.maximumResultBytes) {
-      const preview = previewReceipt(value, message, group.index >= groupCount - taskHistoryPolicy.recentNativeGroups ? taskHistoryPolicy.maximumResultBytes : 12 * 1024);
+    const recent = group.index >= groupCount - taskHistoryPolicy.recentNativeGroups;
+    if (originalBytes > (recent ? recentResultBytes : taskHistoryPolicy.maximumResultBytes)) {
+      const preview = previewReceipt(value, message, recent ? recentResultBytes : 12 * 1024);
       if (preview) {
         const projected = { ...message, content: JSON.stringify(preview) };
         messages[index] = projected; reclaimedBytes += originalBytes - bytes(projected);

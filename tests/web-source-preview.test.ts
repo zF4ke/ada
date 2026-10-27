@@ -112,10 +112,10 @@ test('reduced find excerpts include the actual hit and preserve Unicode-safe shi
   assert.ok(Buffer.byteLength(JSON.stringify(result)) <= 8000);
 });
 
-test('a fresh two-source 16k batch uses the actual 32KiB model receipt budget instead of clipping both pages to 1k', () => {
+test('a fresh two-source 16k batch uses the full 32KiB allowance at unknown or smaller capacity', () => {
   const sources = [source(1, 'First source evidence. '.repeat(1000).slice(0, 16000)), source(2, 'Second source evidence. '.repeat(1000).slice(0, 16000))];
   const input = request(sources), canonical = JSON.stringify(input);
-  for (const limits of [undefined, { contextLength: 1048576 }]) {
+  for (const limits of [undefined, { contextLength: 131072 }]) {
     const fitted = fitTaskContext(input, limits), value = receipt(fitted);
     assert.equal(value.result.sources.length, 2); assert.equal(value.result.sourcesOmitted, 0);
     assert.ok(value.result.sources.reduce((total: number, item: { text: string }) => total + item.text.length, 0) >= 28000);

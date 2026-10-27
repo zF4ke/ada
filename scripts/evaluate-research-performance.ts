@@ -33,7 +33,20 @@ async function main(){
  const model='codex/gpt-6.1-sol';await actual.saveModelConfiguration({version:1,selected:model,routes:[{model,providers:['codex'],charging:'subscription',effort:'low'}],embedding:null});
  const spans:{name:string;startedMs:number;elapsedMs:number}[]=[];const began=performance.now();
  const persistence=new Proxy(actual,{get(target,key){const value=Reflect.get(target,key);if(typeof value!=='function')return value;return(...args:unknown[])=>{const started=performance.now();const result:any=Reflect.apply(value,target,args);return result&&typeof result.then==='function'?result.finally(()=>spans.push({name:String(key)+(['work','context','recall','search'].includes(String(key))?'.'+args[0]:''),startedMs:started-began,elapsedMs:performance.now()-started})):result;};}});
- const models=new ModelService(persistence,directory);const tools=new LocalTools(directory,new WindowsProcess(resolve('dist/server/AdaJob.exe')),new BrowserTools(async()=>chromium.launch({channel:'msedge',headless:true})));
+ const models=new ModelService(persistence,directory);
+ const inputDiagnostics:{at:string;contextLength:number|null;requestBytes:number;sourceReceipts:{bytes:number;sourceCount:number;visibleCharacters:number;preview:boolean}[]}[]=[];
+ const invoke=models.invoke.bind(models);
+ models.invoke=async(...args:Parameters<ModelService['invoke']>)=>{
+  const request=args[0] as {model:string;messages?:{role:string;content:unknown}[]},limits=await models.contextLimits(request.model);
+  const sourceReceipts=[];
+  for(const message of request.messages??[])if(message.role==='tool'&&typeof message.content==='string'){
+   try{const value=JSON.parse(message.content),result=value.result;if(Array.isArray(result?.sources))sourceReceipts.push({bytes:Buffer.byteLength(message.content),sourceCount:result.sources.length,
+    visibleCharacters:result.sources.reduce((total:number,source:any)=>total+(typeof source.text==='string'?source.text.length:0)+(Array.isArray(source.matches)?source.matches.reduce((sum:number,match:any)=>sum+(typeof match.text==='string'?match.text.length:0),0):0),0),preview:result.sourcePreview===true});}catch{}
+  }
+  inputDiagnostics.push({at:new Date().toISOString(),contextLength:limits?.contextLength??null,requestBytes:Buffer.byteLength(JSON.stringify(request)),sourceReceipts});
+  return invoke(...args);
+ };
+ const tools=new LocalTools(directory,new WindowsProcess(resolve('dist/server/AdaJob.exe')),new BrowserTools(async()=>chromium.launch({channel:'msedge',headless:true})));
  Reflect.set(tools,'webSearch',new WebSearch(directory,fetch,new ModelCredentials(join(process.env.LOCALAPPDATA!,'Ada'),process.env.SERPER_API_KEY,'serper')));
  const work=new WorkCoordinator(persistence,models,tools,4);const interpreter=new ConversationInterpreter(persistence,models,work);const faults:string[]=[];work.on('fault',e=>faults.push(String(e)));interpreter.on('fault',e=>faults.push(String(e)));
  const output='artifacts/research-performance/'+label+'-'+name+'.json';await mkdir('artifacts/research-performance',{recursive:true});
@@ -52,7 +65,7 @@ async function main(){
  const handling=await persistence.interpretation('get',commandId),snapshot=await persistence.work('snapshot'),tasks=snapshot.tasks.filter(t=>t.sourceCommandId===commandId||t.parentId&&snapshot.tasks.some(p=>p.id===t.parentId&&p.sourceCommandId===commandId));
  const operations=[];for(const task of tasks)for(const a of await persistence.work('attempts',task.id))operations.push({taskId:task.id,adapter:a.adapter,admittedAt:a.admittedAt,sentAt:a.sentAt,endedAt:a.endedAt,outcome:a.outcome,released:a.released,request:a.adapter==='model'?{bytes:Buffer.byteLength(JSON.stringify(a.request)),tools:(a.request as any).tools?.map((t:any)=>t.function.name)}:a.request,result:a.adapter==='model'?{id:(a.result as any)?.id,providerId:(a.result as any)?.providerId,usage:(a.result as any)?.usage,status:(a.result as any)?.status,failureCode:(a.result as any)?.failure?.code,toolFailure:(a.result as any)?.failure?.toolFailure,retryAfterMs:(a.result as any)?.failure?.retryAfterMs,proposals:(a.result as any)?.tools?.map((t:any)=>({name:t.name,arguments:t.arguments}))}:a.result});
  const answers=tasks.filter(t=>!t.parentId).map(t=>(t.continuation as any)?.result?.summary).filter(Boolean);if(!answers.length)answers.push(...handling?.consequences.filter(c=>c.kind==='reply').map(c=>c.text)??[]);
- const report={build:buildIdentity,case:name,label,model,effort:'low',serviceTier:'default',input:cases[name],startedAt:new Date(Date.now()-elapsedMs).toISOString(),elapsedMs,handlingStatus:handling?.status,tasks:tasks.map(t=>({id:t.id,parentId:t.parentId,status:t.status,waitReason:t.waitReason})),answers,faults,operations,spans,limits:'Disposable data and headless owned browser. No owner messages/tasks replayed. Public-source research; configured Serper credits may be used. No local inference or paid-model fallback.'};
+ const report={build:buildIdentity,case:name,label,model,effort:'low',serviceTier:'default',input:cases[name],startedAt:new Date(Date.now()-elapsedMs).toISOString(),elapsedMs,handlingStatus:handling?.status,tasks:tasks.map(t=>({id:t.id,parentId:t.parentId,status:t.status,waitReason:t.waitReason})),answers,faults,operations,spans,inputDiagnostics,limits:'Disposable data and headless owned browser. No owner messages/tasks replayed. Public-source research; configured Serper credits may be used. No local inference or paid-model fallback.'};
  await writeFile(output,JSON.stringify(report,null,2));console.log(JSON.stringify({output,case:name,label,elapsedMs,tasks:report.tasks,faults,modelCalls:operations.filter(o=>o.adapter==='model').length}));
  assert.equal(faults.length,0);assert.ok(answers.length,'No delivered answer.');assert.ok(tasks.every(t=>t.status==='completed'),'Benchmark did not complete the requested work.');
  }finally{await interpreter.close();await work.close();await models.close();await actual.close();assert.equal(dirname(resolve(directory)),resolve(tmpdir()));await rm(directory,{recursive:true,force:true,maxRetries:10,retryDelay:100});}
