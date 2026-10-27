@@ -259,6 +259,34 @@ if(m.id===72 && m.result) send({method:'turn/completed',params:{threadId:'thread
   } finally { await f.close(); }
 });
 
+test('Codex retains the offending extra field in correction feedback and executes only the corrected call', async () => {
+  const f = await fixture(ready + `
+if(m.method==='turn/start') {
+ send({method:'turn/started',params:{threadId:'thread',turn:{id:'turn'}}}); reply(m,{turn:{id:'turn'}});
+ send({id:71,method:'item/tool/call',params:{threadId:'thread',turnId:'turn',callId:'bad',namespace:'${codexToolNamespace}',tool:'run_shell',arguments:{command:'synthetic',yield_time_ms:'PRIVATE_REJECTED_VALUE'}}});
+}
+if(m.id===71 && m.result) {
+ send({method:'item/completed',params:{threadId:'thread',turnId:'turn',item:{type:'agentMessage',id:'diagnostic',text:JSON.stringify(m.result)}}});
+ send({id:72,method:'item/tool/call',params:{threadId:'thread',turnId:'turn',callId:'corrected',namespace:'${codexToolNamespace}',tool:'run_shell',arguments:{command:'synthetic'}}});
+}
+if(m.id===72 && m.result) send({method:'turn/completed',params:{threadId:'thread',turn:{id:'turn',status:'completed'}}});`);
+  let executed = 0;
+  try {
+    await f.client.initialize();
+    const session = new CodexSession(f.client);
+    await session.start(f.directory, 'Synthetic protocol fixture.', [{ type: 'function', function: { name: 'run_shell', description: 'Fixture',
+      parameters: { type: 'object', properties: { command: { type: 'string' } }, required: ['command'], additionalProperties: false } } }], async (_name, args) => {
+      executed++; assert.deepEqual(args, { command: 'synthetic' }); return { synthetic: true };
+    });
+    const completed = await session.run('Synthetic fixture.');
+    const feedback = JSON.parse(completed.text) as { success: boolean; contentItems: { text: string }[] };
+    assert.equal(feedback.success, false);
+    const validation = JSON.parse(feedback.contentItems[0]!.text.split('Validation: ')[1]!) as { issues: { keyword: string; message: string }[] };
+    assert.ok(validation.issues.some(issue => issue.keyword === 'additionalProperties' && issue.message.includes('"yield_time_ms"')));
+    assert.ok(!completed.text.includes('PRIVATE_REJECTED_VALUE')); assert.equal(executed, 1);
+  } finally { await f.close(); }
+});
+
 for (const model of ['gpt-6.1-sol', 'gpt-6-luna']) test(`Codex proposals preserve ${model} through discovery, thread creation and turn dispatch`, async () => {
   const f = await fixture(ready.replaceAll('gpt-6-astra', model).replace("if(m.method==='thread/start') reply", `if(m.method==='thread/start' && m.params.model!=='${model}') process.exit(5);\nif(m.method==='thread/start') reply`) + `
 if(m.method==='turn/start') {

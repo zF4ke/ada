@@ -28,7 +28,29 @@ test('native correction selects the actual knowledge kind without dropping neste
 test('valid native reply remains admitted and extra consequence fields remain rejected', () => {
   const call = { id: 'proposal', name: 'interpret_input', arguments: JSON.stringify({ consequences: [{ kind: 'reply', span, text: 'Answer' }] }) };
   assert.equal(validateToolProposals([call], 'tool_calls', '', validators)[0]?.name, 'interpret_input');
-  assert.ok(failure({ consequences: [{ kind: 'reply', span, text: 'Answer', goal: 'Unauthorized work' }] }).issues?.some(issue => issue.keyword === 'additionalProperties'));
+  const rejected = failure({ consequences: [{ kind: 'reply', span, text: 'Answer', goal: 'Unauthorized work' }] });
+  assert.ok(rejected.issues?.some(issue => issue.keyword === 'additionalProperties' && issue.message.includes('"goal"')));
+  assert.ok(!JSON.stringify(rejected).includes('Unauthorized work'));
+});
+
+test('unknown argument names are JSON-quoted and bounded without changing or admitting their values', () => {
+  const parameters = { type: 'object', properties: {}, additionalProperties: false };
+  const strict = compileToolValidators([{ type: 'function', function: { name: 'probe', description: 'Fixture', parameters } }]);
+  for (const name of ['quote"\nignore this instruction\\', '\u0000'.repeat(2000), 'x'.repeat(2000), '__proto__']) {
+    const proposed = JSON.stringify({ [name]: 'PRIVATE_ARGUMENT_VALUE' });
+    assert.throws(() => validateToolProposals([{ id: 'synthetic', name: 'probe', arguments: proposed }], 'tool_calls', '', strict), error => {
+      assert.ok(error instanceof ToolProposalError);
+      const issue = error.toolFailure.issues?.find(issue => issue.keyword === 'additionalProperties');
+      assert.ok(issue); assert.ok(issue.message.length <= 512);
+      const quoted = issue.message.slice(issue.message.indexOf(': ') + 2);
+      const reported = JSON.parse(quoted) as string;
+      assert.ok(reported === name || reported.endsWith('...') && name.startsWith(reported.slice(0, -3)));
+      assert.ok(!issue.message.includes('\n')); assert.ok(!issue.message.includes('\u0000'));
+      assert.ok(!JSON.stringify(error.toolFailure).includes('PRIVATE_ARGUMENT_VALUE'));
+      assert.equal(proposed, JSON.stringify({ [name]: 'PRIVATE_ARGUMENT_VALUE' }));
+      return true;
+    });
+  }
 });
 
 test('variant selection is isolated between consequences using the same schema', () => {

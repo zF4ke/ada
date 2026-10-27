@@ -1,6 +1,18 @@
 import type { ErrorObject } from 'ajv';
 
-const diagnosticLimits = { issues: 16, fieldCharacters: 512 };
+const diagnosticLimits = { issues: 16, fieldCharacters: 512, propertyCharacters: 128 };
+function diagnosticMessage(error: ErrorObject) {
+  const message = (error.message ?? 'Schema mismatch.').slice(0, diagnosticLimits.fieldCharacters);
+  const property = error.keyword === 'additionalProperties' ? error.params.additionalProperty : undefined;
+  if (typeof property !== 'string') return message;
+  const prefix = `${message.slice(0, diagnosticLimits.fieldCharacters / 2)}: `;
+  let name = property.slice(0, diagnosticLimits.propertyCharacters);
+  let quoted = JSON.stringify(name + (name.length < property.length ? '...' : ''));
+  while (prefix.length + quoted.length > diagnosticLimits.fieldCharacters) {
+    name = name.slice(0, -1); quoted = JSON.stringify(name + '...');
+  }
+  return prefix + quoted;
+}
 const pointer = (value: unknown, path: string): unknown => path.split('/').filter(Boolean).reduce<unknown>((current, key) =>
   current && typeof current === 'object' ? (current as Record<string, unknown>)[key.replace(/~1/g, '/').replace(/~0/g, '~')] : undefined, value);
 type UnionChoice = { schemaPath: string; instancePath: string; rejected: Set<number> };
@@ -34,6 +46,6 @@ export function toolSchemaIssues(errors: ErrorObject[] | null | undefined, schem
     return [...choice.rejected].some(index => error.schemaPath === `${choice.schemaPath}/${index}` || error.schemaPath.startsWith(`${choice.schemaPath}/${index}/`));
   })).slice(0, diagnosticLimits.issues).map(error => ({
     path: error.instancePath.slice(0, diagnosticLimits.fieldCharacters), schema: error.schemaPath.slice(0, diagnosticLimits.fieldCharacters),
-    keyword: error.keyword, message: (error.message ?? 'Schema mismatch.').slice(0, diagnosticLimits.fieldCharacters),
+    keyword: error.keyword, message: diagnosticMessage(error),
   }));
 }

@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {createServer} from 'node:http';
+import {createServer,type ServerResponse} from 'node:http';
 import {WebSourceReader} from '../apps/server/src/work/web-sources.ts';
 
 test('HTML extraction prefers main over an earlier article and retains independent article sections without main', async () => {
@@ -55,11 +55,14 @@ test('focused source passages find evidence beyond the initial excerpt with boun
 });
 
 test('batched source reads preserve originals and provenance, parse JSON fields and isolate failures',async()=>{
- let active=0,maximum=0,visited=0;const server=createServer((req,res)=>{
+ let active=0,maximum=0,visited=0,released=false;const pages:ServerResponse[]=[];const server=createServer((req,res)=>{
   visited++;if(req.url==='/redirect'){res.writeHead(302,{Location:'/page'}).end();return;}
   if(req.url==='/missing'){res.writeHead(404).end();return;}
   if(req.url==='/json'){res.setHeader('Content-Type','application/json');res.end(JSON.stringify({complete:true,items:[{name:'sample',count:0,secret:'omit'}]}));return;}
-  active++;maximum=Math.max(maximum,active);setTimeout(()=>{res.setHeader('Content-Type','text/html');res.end('<html><title>Sample</title><body><nav>Noise</nav><main><h1>Exact evidence</h1><p>Version 3.2.1 &amp; date.</p><script>fetch("/effect")</script><p hidden>Hidden noise</p></main></body></html>');active--;},25);
+  active++;maximum=Math.max(maximum,active);pages.push(res);
+  if(!released&&pages.length<2)return;
+  released=true;
+  for(const page of pages.splice(0)){page.setHeader('Content-Type','text/html');page.end('<html><title>Sample</title><body><nav>Noise</nav><main><h1>Exact evidence</h1><p>Version 3.2.1 &amp; date.</p><script>fetch("/effect")</script><p hidden>Hidden noise</p></main></body></html>');active--;}
  });await new Promise<void>(done=>server.listen(0,'127.0.0.1',done));const base=`http://127.0.0.1:${(server.address() as {port:number}).port}`;
  const originals:Buffer[]=[];try{
  const value=await new WebSourceReader().read([{url:base+'/redirect'},{url:base+'/page'},{url:base+'/json',jsonPath:'/items',fields:['name','count','unknown']},{url:base+'/missing'}],new AbortController().signal,async(_doc,raw)=>{originals.push(raw);return {stored:true}}) as {sources:any[]};

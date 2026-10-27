@@ -6,6 +6,7 @@ import Ajv from 'ajv';
 import { codexErrorCode, codexTurnError } from './errors.ts';
 import type { ModelProgressReport } from '../models/progress-stream.ts';
 import { CodexObservedResult } from './tool-result.ts';
+import { toolSchemaIssues } from '../models/tool-schema-issues.ts';
 export type CodexInput = { type: 'text'; text: string } | { type: 'image'; url: string; detail?: 'auto' | 'low' | 'high' } | { type: 'localImage'; path: string; detail?: 'auto' | 'low' | 'high' };
 
 export const codexToolNamespace = 'ada';
@@ -125,9 +126,8 @@ export class CodexSession {
       this.progress?.('tool-proposal');
       const validate = validators.get(params.tool), args = record(params.arguments);
       if (!validate || !validate(args)) {
-        const failure: ToolFailure = { kind: validate ? 'schema' : 'unknown_tool', tool: params.tool.slice(0, 64), issues: validate ? (validate.errors ?? []).slice(0, 16).map(error => ({
-          path: error.instancePath.slice(0, 512), schema: error.schemaPath.slice(0, 512), keyword: error.keyword, message: (error.message ?? 'Schema mismatch.').slice(0, 512),
-        })) : [] };
+        const failure: ToolFailure = { kind: validate ? 'schema' : 'unknown_tool', tool: params.tool.slice(0, 64),
+          issues: validate ? toolSchemaIssues(validate.errors, validate.schema, args) : [] };
         this.rejectedTool?.(failure);
         return { contentItems: [{ type: 'inputText', text: `No action was recorded or executed. Correct the native tool request using an available function. Validation: ${JSON.stringify(failure)}` }], success: false };
       }

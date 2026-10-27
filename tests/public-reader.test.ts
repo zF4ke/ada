@@ -19,10 +19,10 @@ test('a blocked indexed article is read once through hosted Markdown with qualif
  const calls:{url:string;init?:RequestInit}[]=[], retained:unknown[]=[];
  const fetcher:typeof fetch=async(input,init)=>{
   const url=String(input);calls.push({url,init});
-  if(url===target)return new Response('',{status:403,headers:{'Content-Type':'text/html'}});
+  if(url===target)return new Response('',{status:403,headers:{'Content-Type':'text/html;charset=unsupported-fixture'}});
   return Response.json({data:{url:target,title:'Study',content:'Methods. '.repeat(100)+'Participant count: 96. '+'Findings. '.repeat(100)}});
  };
- const result=await new WebSourceReader(fetcher,1000,100000,new Set([target])).read([{url:target,find:['Participant count'],characters:500}],new AbortController().signal,
+ const result=await new WebSourceReader(fetcher,1000,100000,new Set([target]),async()=>['8.8.8.8']).read([{url:target,find:['Participant count'],characters:500}],new AbortController().signal,
   async(document,original)=>{retained.push(document,JSON.parse(original.toString()));return {source:{recordId:'source'}};}) as {sources:any[]};
  const source=result.sources[0];assert.equal(source.ok,true);assert.equal(source.status,403);
  assert.equal(source.retrieval.transportStatus,200);assert.equal(source.retrieval.upstreamStatus,null);assert.equal(source.retrieval.freshness,'unverified');
@@ -31,6 +31,19 @@ test('a blocked indexed article is read once through hosted Markdown with qualif
  const request=calls[1]!.init!;assert.equal(request.credentials,'omit');assert.equal(request.redirect,'error');
  assert.equal(new Headers(request.headers).get('DNT'),'1');assert.equal(new Headers(request.headers).get('Authorization'),null);
  assert.match(source.hash,/^[a-f0-9]{64}$/);assert.equal((retained[0] as any).contentType,'application/json');
+});
+
+test('hosted reading rejects hosts with private DNS answers before forwarding the URL',async()=>{
+ for(const addresses of [[],['127.0.0.1'],['10.0.0.2'],['172.16.2.1'],['169.254.1.2'],['100.64.1.2'],['192.168.1.2'],['::1'],['fc00::1'],['::ffff:127.0.0.1'],['8.8.8.8','10.0.0.1']]){
+  let calls=0;
+  const fetcher:typeof fetch=async()=>{calls++;return new Response('',{status:403});};
+  const result=await new WebSourceReader(fetcher,1000,10000,new Set([target]),async()=>addresses).read([{url:target}],new AbortController().signal) as {sources:any[]};
+  assert.equal(result.sources[0].ok,false);assert.equal(calls,1);assert.match(result.sources[0].error,/public addresses/);
+ }
+ const controller=new AbortController();let calls=0;
+ const fetcher:typeof fetch=async()=>{calls++;return new Response('',{status:403});};
+ const reading=new WebSourceReader(fetcher,1000,10000,new Set([target]),async()=>{controller.abort(new Error('Stop during DNS'));return ['8.8.8.8'];}).read([{url:target}],controller.signal);
+ await assert.rejects(reading,/Stop during DNS/);assert.equal(calls,1);
 });
 
 test('owner links, non-403 failures, projections and unverified redirect destinations never reach the hosted reader',async()=>{
@@ -55,9 +68,17 @@ test('hosted mismatches, rate limits, deadlines, size bounds and cancellation re
    if(mode==='rate')return new Response('',{status:429});
    return Response.json({data:{url:mode==='mismatch'?'https://elsewhere.org/':target,content:'x'.repeat(mode==='large'?2000:50)}});
   };
-  const reading=new WebSourceReader(fetcher,30,1000,new Set([target])).read([{url:target}],controller.signal,async()=>{retained++;});
+  const reading=new WebSourceReader(fetcher,30,1000,new Set([target]),async()=>['8.8.8.8']).read([{url:target}],controller.signal,async()=>{retained++;});
   if(mode==='cancel')await assert.rejects(reading,/Owner stopped/);
   else {const value=await reading as {sources:any[]};assert.equal(value.sources[0].ok,false);}
   assert.equal(calls,2);assert.equal(retained,0);
  }
+});
+
+test('a successful hosted transport cannot pass a security interstitial off as an article',async()=>{
+ let retained=0;
+ const fetcher:typeof fetch=async input=>String(input)===target?new Response('',{status:403}):Response.json({data:{url:target,title:'Just a moment...',
+  content:'## Performing security verification\nThis page is displayed while the website verifies you are not a bot.'}});
+ const result=await new WebSourceReader(fetcher,1000,10000,new Set([target]),async()=>['8.8.8.8']).read([{url:target}],new AbortController().signal,async()=>{retained++;}) as {sources:any[]};
+ assert.equal(result.sources[0].ok,false);assert.equal(result.sources[0].status,403);assert.match(result.sources[0].error,/HTTP 200 returned a security verification page/);assert.equal(retained,0);
 });
