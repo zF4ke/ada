@@ -13,7 +13,8 @@
   .model-panel { overflow-y: auto; }
   .model-panel-scroll { flex: none; overflow: visible; }
 }
-.model-panel-content { padding: 0 var(--space-4) var(--space-5); }
+.model-panel-content { padding: 0 var(--space-4) var(--space-4); }
+.model-panel-content > :last-child { margin-bottom: 0; }
 #model-panel-settings > .section-card { margin-inline: 0; }
 .model-panel .inline-notice { margin-block: var(--space-3); }
 .model-heading { display: flex; justify-content: space-between; align-items: center; padding: var(--space-3); font-size: var(--text-body-size); }

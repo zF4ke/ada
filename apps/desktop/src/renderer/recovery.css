@@ -1,4 +1,7 @@
-.recovery-content { padding: 20px 24px 24px; }
+.recovery-content { display: flow-root; padding: 20px 24px var(--space-4); }
+.recovery-content > :last-child { margin-bottom: 0; }
+.recovery-content > .empty-state:last-child { padding-bottom: 0; }
+.recovery-list > li:last-child { padding-bottom: 0; }
 .recovery-page-heading { display: flex; align-items: center; margin-bottom: 16px; }
 .recovery-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
 .recovery-heading h2 { margin: 0; font-size: 14px; font-weight: 600; }

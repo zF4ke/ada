@@ -2,6 +2,7 @@ import { verifyComposition } from './plugin-composition.ts';
 import type { BuildComposition, PluginRef } from '../../../../packages/protocol/src/plugins.ts';
 import { canonical } from '../../../../packages/plugins/src/identity.ts';
 import { createHash, randomUUID } from 'node:crypto';
+import { withReleaseLock } from './release-lock.ts';
 import { restoreVersions } from './restore-versions.ts';
 import { copyFile, link, lstat, mkdir, open, readFile, readdir, realpath, rename, unlink } from 'node:fs/promises';
 import { isAbsolute, join, relative, resolve } from 'node:path';
@@ -155,14 +156,18 @@ export class RuntimeReleases {
     } catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined; throw error; }
   }
   async select(reference: ReleaseReference | null, expected: ReleaseReference | null, checkpointId: string, recoveryReason?: string) {
-    const prior = await this.selection();
-    if (!sameRelease(prior?.current ?? null, expected)) throw new Error('The active runtime changed. Review it before switching.');
-    if (reference) await this.verify(reference);
-    const selection: RuntimeSelection = { version: 1, current: reference, previous: prior?.current ?? null, provisional: Boolean(reference), checkpointId, adoptedAt: new Date().toISOString(), ...(recoveryReason ? { recoveryReason } : {}) };
-    const temporary = join(this.root, `active-${randomUUID()}.tmp`); await write(temporary, selection); await rename(temporary, join(this.root, 'active.json'));
-    return selection;
+    return withReleaseLock(this.directory, async () => {
+      const prior = await this.selection();
+      if (!sameRelease(prior?.current ?? null, expected)) throw new Error('The active runtime changed. Review it before switching.');
+      if (reference) await this.verify(reference);
+      const selection: RuntimeSelection = { version: 1, current: reference, previous: prior?.current ?? null, provisional: Boolean(reference), checkpointId, adoptedAt: new Date().toISOString(), ...(recoveryReason ? { recoveryReason } : {}) };
+      const temporary = join(this.root, `active-${randomUUID()}.tmp`); await write(temporary, selection); await rename(temporary, join(this.root, 'active.json'));
+      return selection;
+
+    });
   }
-  async request(request: RuntimeSwitch): Promise<{ requested: boolean; id: string; deployed: boolean }> {
+  async request(request: RuntimeSwitch): Promise<{ requested: boolean; id: string; deployed: boolean }> { return withReleaseLock(this.directory, () => this.publishRequest(request)); }
+  private async publishRequest(request: RuntimeSwitch): Promise<{ requested: boolean; id: string; deployed: boolean }> {
     if(request.mode==='adopt'&&request.target){const target=await this.verify(request.target);const plan=target.release.pluginSelection;if(plan){if(plan.namespace!=='plugins')throw new Error('A desktop-only composition cannot replace a server runtime.');const expected={pendingId:plan.pendingId,expectedGeneration:plan.expectedGeneration,desired:plan.desired,buildCompositionDigest:target.release.composition!.digest};if(request.pluginComposition&&canonical(request.pluginComposition)!==canonical(expected))throw new Error('The request differs from the artifact generation seal.');request={...request,pluginComposition:expected};}}
     if (!uuid.test(request.id) || request.taskId !== null && !uuid.test(request.taskId) || !request.reason.trim() || !['adopt', 'restore'].includes(request.mode)) throw new Error('Invalid runtime switch request.');
     const folder = join(this.root, 'switches'); await mkdir(folder, { recursive: true });
@@ -181,7 +186,7 @@ export class RuntimeReleases {
       if (request.mode === 'adopt') await requireCurrentBase(this.directory, target.release.base, target.release.proposalId);
     }
     try { await publish(join(folder, `${request.id}.json`), request); }
-    catch (error) { if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error; return this.request(request); }
+    catch (error) { if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error; return this.publishRequest(request); }
     return { requested: true, id: request.id, deployed: false };
   }
   async switches() {

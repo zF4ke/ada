@@ -1,4 +1,4 @@
-.memory-browser { padding: 20px 24px 24px; font-size: var(--text-body-size); }
+.memory-browser { display: flow-root; padding: 20px 24px var(--space-4); font-size: var(--text-body-size); }
 .memory-browser > header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
 .memory-browser h2 { display: flex; align-items: center; gap: 10px; margin: 0; font-size: var(--text-heading-size); font-weight: 600; }
 .memory-browser h2 > .ui-icon { color: var(--text-accent); }
@@ -75,3 +75,6 @@
 .memory-use-link.text-button:hover:enabled { background: var(--control-hover); border-color: transparent; }
 .memory-use-link span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .memory-review-row .disclosure-content > :is(.text-button,.icon-button) { margin-block: var(--space-3); }
+
+.memory-browser > [role=tabpanel] > :last-child { margin-bottom: 0; }
+.memory-browser > [role=tabpanel] > .empty-state:last-child { padding-bottom: 0; }

@@ -143,7 +143,8 @@
 .device-conflict small { display: block; color: var(--text-muted); margin-top: 6px; }
 .device-loading { display: flex; gap: 12px; align-items: center; padding: 40px 0; color: var(--text-muted); font-size: var(--text-status-size); }
 .device-loading .ui-icon { color: var(--text-accent); animation: loading-pulse 1.4s ease-in-out infinite; }
-.devices-compact { padding: 20px 24px 28px; }
+.devices-compact { padding: 20px 24px var(--space-4); }
+.devices-compact > :last-child { margin-bottom: 0; }
 .devices-compact .device-local { padding: 18px; gap: 20px; }
 .devices-compact .device-stats { gap: 12px; padding-top: 16px; }
 .devices-compact .device-stats strong { font-size: 17px; }

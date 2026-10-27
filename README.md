@@ -4,7 +4,7 @@
 
 # Ada
 
-A Windows assistant that remembers your notes, sees what you share and works with files, browsers and desktop apps.
+Your personal assistant. Ask Ada to remember what matters, work on your projects, and build plugins or modify itself to fit how you work.
 
 [Download for Windows](https://github.com/zF4ke/ada/releases/latest) | [Get started](docs/guide/getting-started.md) | [Documentation](docs/README.md) | [PDF manual](output/pdf/ada-manual.pdf)
 
@@ -20,19 +20,21 @@ The current desktop interface with example data. Controls inside a reply recalcu
 2. Choose **Client + Server** for this PC.
 3. Open **Settings > AI providers**, connect a provider and choose a model.
 
-Setup needs no administrator rights and preserves retained data during updates. The Windows build is unsigned. [Full setup guide](docs/guide/getting-started.md).
+Current builds run on Windows. Setup needs no administrator rights and preserves retained data during updates. The installer is unsigned. [Full setup guide](docs/guide/getting-started.md).
 
 Ada and plugin updates appear quietly in **Recovery**. Review and apply them there when ready. [Update guide](docs/guide/recovery.md#check-for-updates).
 
 ## What you can do
 
+- <img src="docs/images/feature-icons/source.svg" width="20" height="20" alt="" align="absmiddle" /> **Make Ada yours.** Ask Ada to change its own interface or behavior through checked source changes. [Personal source](docs/guide/personal-source.md).
+
+- <img src="docs/images/feature-icons/plugins.svg" width="20" height="20" alt="" align="absmiddle" /> **Ask Ada to build plugins.** Add your own tools, account connections, views and themes. [Browse packages](https://github.com/zF4ke/ada-plugins) or [build your own](docs/guide/plugins-development.md).
+
 - <img src="docs/images/feature-icons/memory.svg" width="20" height="20" alt="" align="absmiddle" /> **Remember and connect.** Keep original notes, recall their sources and let dreaming revisit useful connections and corrections. [Memory and dreaming](docs/guide/memory.md).
 
 - <img src="docs/images/feature-icons/tasks.svg" width="20" height="20" alt="" align="absmiddle" /> **Work on several things.** Let independent tasks continue while you talk. Inspect their progress, steer them and stop them from chat. [Tasks](docs/guide/work.md).
 
-- <img src="docs/images/feature-icons/plugins.svg" width="20" height="20" alt="" align="absmiddle" /> **Extend Ada.** Add tools, account connections, views and themes through plugins. [Browse packages](https://github.com/zF4ke/ada-plugins) or [build your own](docs/guide/plugins-development.md).
-
-- <img src="docs/images/feature-icons/computer.svg" width="20" height="20" alt="" align="absmiddle" /> **Use Windows apps.** Ask Ada to inspect and operate an app. Background support varies; necessary foreground steps can briefly use your input. [Computer use and background workspaces](docs/guide/background-workspace.md).
+- <img src="docs/images/feature-icons/computer.svg" width="20" height="20" alt="" align="absmiddle" /> **Use your apps.** Ask Ada to inspect and operate an app. Background support varies; necessary foreground steps can briefly use your input. [Computer use and background workspaces](docs/guide/background-workspace.md).
 
 - <img src="docs/images/feature-icons/screen.svg" width="20" height="20" alt="" align="absmiddle" /> **Talk about your screen.** Share a window or display and ask about what you see. Sharing alone makes no model calls and captures no audio. [Screen sharing](docs/guide/capabilities.md#screensharing-versus-computer-use).
 
@@ -53,8 +55,6 @@ Ada and plugin updates appear quietly in **Recovery**. Review and apply them the
 - <img src="docs/images/feature-icons/models.svg" width="20" height="20" alt="" align="absmiddle" /> **Choose your models.** Use supported subscriptions, add any supported OpenRouter model by search or ID, or use a model you loaded locally. [Models and reasoning](docs/guide/models.md).
 
 - <img src="docs/images/feature-icons/devices.svg" width="20" height="20" alt="" align="absmiddle" /> **Use more than one PC.** Connect to a server or sync knowledge between independent servers. Tasks and credentials stay on their host. [Devices and sync](docs/devices.md).
-
-- <img src="docs/images/feature-icons/source.svg" width="20" height="20" alt="" align="absmiddle" /> **Improve Ada itself.** Keep evaluated source changes as retained patch packages and verify the adopted release. [Personal source](docs/guide/personal-source.md).
 
 - <img src="docs/images/feature-icons/settings.svg" width="20" height="20" alt="" align="absmiddle" /> **Make it fit.** Choose themes, window size, interface scale, shortcuts, sounds, notifications and auto-hide. [Settings](docs/guide/display.md).
 

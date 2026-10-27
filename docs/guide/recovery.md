@@ -48,6 +48,8 @@ An older installer that only reports missing adopted source does not have this c
 
 In **Recovery**, choose **Restore previous version** under **Server version** or **App version**. This opens a picker and does not change anything yet. Choose a previously running version retained on this PC, then confirm **Restore**. Cancel leaves the current version active.
 
+Ada keeps the active code version and one fallback for each runtime or engine selection. After a healthy startup, it removes executable payloads from older settled changes. Candidates awaiting review and unfinished updates stay protected. Small sealed manifests and source history remain for provenance; they are not selectable installed versions.
+
 Ada checks the retained files before switching. A server restore restarts the server; an app restore restarts the app and server. Your notes, tasks and files stay. Builds needing a separately checked storage migration are unavailable in the picker.
 
 ## Checkpoints

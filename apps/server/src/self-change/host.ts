@@ -1,4 +1,5 @@
 import { PluginCompositionHandoff, type PluginCompositionStartup } from './plugin-handoff.ts';
+import { ReleaseRetention } from './release-retention.ts';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import type { startServer } from '../http.ts';
@@ -22,12 +23,13 @@ export class RuntimeHost {
   private failure?: Error;
   private suspended = false;
   private readonly releases: RuntimeReleases;
+  private readonly retention: ReleaseRetention;
   private readonly plugins: PluginCompositionHandoff;
   private startup?: PluginCompositionStartup;
   constructor(private readonly directory: string, private readonly initial: Factory, private readonly changed: (server: Server) => Promise<void>,
     private readonly load: (root: string) => Factory = root => createRequire(__filename)(join(root, 'runtime-entry.cjs')).startServer,
     private readonly enginePoll?: (server: Server) => Promise<boolean>, private readonly onShutdown?: () => unknown) {
-    this.factory = initial; this.releases = new RuntimeReleases(directory); this.plugins = new PluginCompositionHandoff(directory);
+    this.factory = initial; this.releases = new RuntimeReleases(directory); this.retention = new ReleaseRetention(directory); this.plugins = new PluginCompositionHandoff(directory);
   }
   private factoryOptions() {
     return { suspended: true, ...(this.startup ? {pluginHandoff:this.startup}:{}), ...(this.onShutdown ? { onShutdown: this.onShutdown } : {}) };
@@ -75,6 +77,7 @@ export class RuntimeHost {
   }
   private async check() {
     if (await this.enginePoll?.(this.server!)) return;
+    await this.retention.run().catch(error => console.error(error instanceof Error ? error.message : 'Code-version cleanup was skipped.'));
     for (const { request, result } of await this.releases.switches()) {
       if (result || this.closing) continue;
       const selected = await this.releases.selection();

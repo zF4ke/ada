@@ -7,6 +7,7 @@ import { sameRelease } from './releases.ts';
 import { readStoredFile, writeStoredFile } from '../../../../packages/security/src/files.ts';
 import { setTimeout as delay } from 'node:timers/promises';
 import { requireCurrentBase, sourceManifest } from './base.ts';
+import { withReleaseLock } from './release-lock.ts';
 import { restoreVersions } from './restore-versions.ts';
 
 export type EngineInstallation = { node: string; server: string; desktop: string };
@@ -61,6 +62,9 @@ export class EngineState {
     }
   }
   async write(path: string, value: unknown, exclusive = false) {
+    return basename(path) === 'active.json' ? withReleaseLock(resolve(this.root, '..'), () => this.publishWrite(path, value, exclusive)) : this.publishWrite(path, value, exclusive);
+  }
+  private async publishWrite(path: string, value: unknown, exclusive = false) {
     if (!validState(path, value)) throw new Error('Invalid engine state publication.');
     await mkdir(resolve(path, '..'), { recursive: true });
     if (critical(path) && !exclusive) {
@@ -104,17 +108,20 @@ export class EngineState {
     return value;
   }
   async select(target: ReleaseReference | null, expected: ReleaseReference | null, checkpointId: string, handoffId?: string, migration?: EngineMigration) {
-    if (!validReference(target) || !validReference(expected) || !uuid.test(checkpointId)) throw new Error('Invalid engine selection.');
-    const current = await this.selection();
-    if (!sameRelease(current?.current ?? null, expected)) {
-      if (current && sameRelease(current.current, target) && sameRelease(current.previous, expected) && current.checkpointId === checkpointId) return current;
-      throw new Error('The engine selection changed before activation.');
-    }
-    if (handoffId !== undefined && !uuid.test(handoffId)) throw new Error('Invalid engine handoff identity.');
-    const next: EngineSelection = { version: 1, current: target, previous: expected, checkpointId, adoptedAt: new Date().toISOString(), ...(handoffId ? { handoffId } : {}), ...(migration ? { migration } : {}) };
-    await this.write(join(this.root, 'active.json'), next); return next;
+    return withReleaseLock(resolve(this.root, '..'), async () => {
+      if (!validReference(target) || !validReference(expected) || !uuid.test(checkpointId)) throw new Error('Invalid engine selection.');
+      const current = await this.selection();
+      if (!sameRelease(current?.current ?? null, expected)) {
+        if (current && sameRelease(current.current, target) && sameRelease(current.previous, expected) && current.checkpointId === checkpointId) return current;
+        throw new Error('The engine selection changed before activation.');
+      }
+      if (handoffId !== undefined && !uuid.test(handoffId)) throw new Error('Invalid engine handoff identity.');
+      const next: EngineSelection = { version: 1, current: target, previous: expected, checkpointId, adoptedAt: new Date().toISOString(), ...(handoffId ? { handoffId } : {}), ...(migration ? { migration } : {}) };
+      await this.publishWrite(join(this.root, 'active.json'), next); return next;
+    });
   }
-  async request(request: RuntimeSwitch) {
+  async request(request: RuntimeSwitch) { return withReleaseLock(resolve(this.root, '..'), () => this.publishRequest(request)); }
+  private async publishRequest(request: RuntimeSwitch) {
     if(request.mode==='adopt'&&request.target){const target=await sourceManifest(resolve(this.root,'..'),'engine-releases',request.target);const plan=target.pluginSelection;if(plan){if(plan.namespace!=='plugins')throw new Error('This composition belongs to the local desktop Setup path.');const expected={pendingId:plan.pendingId,expectedGeneration:plan.expectedGeneration,desired:plan.desired,buildCompositionDigest:target.composition!.digest};if(request.pluginComposition&&canonical(request.pluginComposition)!==canonical(expected))throw new Error('The request differs from the artifact generation seal.');request={...request,pluginComposition:expected};}}
     if (!uuid.test(request.id) || request.taskId !== null && !uuid.test(request.taskId) || !validReference(request.target) || !validReference(request.expected) ||
         !['adopt', 'restore'].includes(request.mode) || !request.reason.trim()) throw new Error('Invalid engine request.');

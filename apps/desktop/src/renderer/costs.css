@@ -1,4 +1,5 @@
-.costs-content { padding: 20px 24px; }
+.costs-content { display: flow-root; padding: 20px 24px var(--space-4); }
+.costs-content > :last-child { margin-bottom: 0; }
 .costs-heading { display: flex; align-items: center; justify-content: space-between; }
 .costs-heading h2 { display: flex; align-items: center; gap: 10px; margin: 0; font-size: var(--text-heading-size); font-weight: 600; }
 .costs-heading h2 > .ui-icon { color: var(--text-accent); }

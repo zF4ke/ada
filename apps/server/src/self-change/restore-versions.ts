@@ -15,6 +15,7 @@ export async function restoreVersions(directory: string, folder: 'runtime-releas
   const versions: RestoreVersion[] = [];
   for (const reference of references.values()) {
     const previous = equalRestoreReference(reference, selection.previous);
+    if (reference && await lstat(join(directory, folder, reference.id, 'retired.json')).then(() => true, error => { if (error.code === 'ENOENT') return false; throw error; })) continue;
     try {
       if (reference && (!/^[a-f0-9-]{36}$/.test(reference.id) || !/^[a-f0-9]{64}$/.test(reference.hash))) continue;
       const path = reference ? join(directory, folder, reference.id, 'release.json') : join(directory, 'app/resources/server/runtime.json');

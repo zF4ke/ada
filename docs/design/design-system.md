@@ -46,7 +46,7 @@ Optional Ada and plugin updates use a count on Recovery, matching Tasks. Availab
 
 Group matching desktop and local server updates into one plugin row, retain both destinations in its label and count that row once. Filter out packages unsupported by the destination. Update all downloads plugin packages for one access review, then requests one combined selection per library. Application updates retain their separate Setup review.
 
-The normal content inset is 24px. Preserve equal gutters when controls appear, notices wrap or menus open. Give buttons and helper text an explicit gap; leave at least 12px before a following nested disclosure. Document recurring optical exceptions in the shared component.
+The normal side inset is 24px, with 16px after the final content. Give the footer one spacing owner; remove a final child margin or empty-state padding when the container supplies that inset. Compare empty and populated destinations as well as their headers. Preserve equal gutters when controls appear, notices wrap or menus open. Give buttons and helper text an explicit gap; leave at least 12px before a following nested disclosure. Document recurring optical exceptions in the shared component.
 
 ## Keep native and renderer geometry separate
 

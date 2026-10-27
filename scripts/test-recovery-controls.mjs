@@ -20,7 +20,7 @@ const runtime = { selection: { version: 1, current, previous, provisional: false
   ...Array.from({ length: 17 }, () => ({ reference: { id: randomUUID(), hash: 'd'.repeat(64) }, version: '0.9.2', previous: false, available: false, reason: unavailableReason })),
 ] };
 const requests = [], instanceId = randomUUID(), token = randomBytes(32).toString('hex');
-let rejectNextRestore = false, applications = [];
+let rejectNextRestore = false, applications = [], checkpointEntries = [];
 const sampleApp = { application: 'reading-list', releaseId: randomUUID(), revision: 1, name: 'Reading list', purpose: 'Keep articles and the next thing to read in one place.', version: '1', stateSchema: { type: 'object' }, state: { next: 'Designing clear settings', saved: 4 }, actions: [] };
 const answer = (res, value) => { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify(value)); };
 const server = createServer(async (req, res) => {
@@ -29,7 +29,10 @@ const server = createServer(async (req, res) => {
   if (url.pathname === '/v1/health') answer(res, { version: 1, instanceId });
   else if (url.pathname === '/v1/runtime') answer(res, runtime);
   else if (url.pathname === '/v1/runtime/restore') { const chunks = []; for await (const chunk of req) chunks.push(chunk); requests.push(JSON.parse(Buffer.concat(chunks))); if (rejectNextRestore) { rejectNextRestore = false; res.statusCode = 409; answer(res, { message: 'This saved version is no longer available.' }); } else answer(res, { requested: true }); }
-  else if (url.pathname === '/v1/checkpoints') answer(res, []);
+  else if (url.pathname === '/v1/checkpoints') answer(res, checkpointEntries);
+  else if (url.pathname === '/v1/knowledge') answer(res, { records: [], nextCursor: null });
+  else if (url.pathname === '/v1/models/costs') { const total = { usd: 0, requests: 0, known: 0, pending: 0, unknown: 0 }; answer(res, { observedAt: new Date().toISOString(), since: null, dayStart: new Date().toISOString(), today: total, total, models: [] }); }
+  else if (url.pathname === '/v1/devices') answer(res, { local: { id: instanceId, name: 'Fixture PC', host: '127.0.0.1', port: 0, role: 'client-server', version: '0.16.14' }, enabled: false, listening: false, tailscale: false, knowledge: { records: 0, revisions: 0, assets: 0, assetBytes: 0, sequence: 0 }, database: null, peers: [], discovered: [], conflicts: [] });
   else if (url.pathname === '/v1/toolkit') answer(res, applications);
   else if (url.pathname === '/v1/schedules' || url.pathname === '/v1/schedules/reminders') answer(res, { items: [], nextCursor: null, reminders: [], nextReminderCursor: null });
   else fixture.handle(req, res, url);
@@ -68,7 +71,7 @@ try {
     const gap = await page.locator('.toolkit-content').evaluate(element => element.getBoundingClientRect().bottom - element.querySelector('.empty-state p').getBoundingClientRect().bottom);
     assert.ok(gap <= 17, `Apps empty-state bottom gap was ${gap}px.`);
     assert.equal(await page.locator('.toolkit-app-list').count(), 0);
-    const title = await page.locator('.view-title').evaluate(element => { const s = getComputedStyle(element); return { font: s.font, lineHeight: s.lineHeight, icon: element.querySelector('svg').getBoundingClientRect().width }; });
+    const title = await page.locator('.toolkit-content .view-title').evaluate(element => { const s = getComputedStyle(element); return { font: s.font, lineHeight: s.lineHeight, icon: element.querySelector('svg').getBoundingClientRect().width }; });
     await page.screenshot({ path: `artifacts/recovery-controls/apps-${width}.png` });
     applications = [sampleApp]; await page.getByRole('button', { name: 'Refresh apps', exact: true }).click();
     await page.getByRole('button', { name: /Reading list Keep articles/ }).click();
@@ -87,6 +90,11 @@ try {
     assert.equal(await page.locator('.schedule-empty').evaluate(element => getComputedStyle(element).fontSize), '14px');
     await page.screenshot({ path: `artifacts/recovery-controls/scheduled-${width}.png` });
     await rail.getByRole('button', { name: 'Recovery', exact: true }).click();
+    await page.getByText('Keep a recovery copy', { exact: true }).waitFor();
+    const recoveryGap = await page.locator('.recovery-content').evaluate(element => element.getBoundingClientRect().bottom - element.querySelector('.empty-state p').getBoundingClientRect().bottom);
+    assert.equal(recoveryGap, gap, 'Recovery and Apps empty states must have the same bottom inset.');
+    await page.locator('.recovery-content .empty-state').scrollIntoViewIfNeeded();
+    await page.screenshot({ path: `artifacts/recovery-controls/recovery-empty-${width}.png` });
     await page.getByRole('button', { name: 'Restore previous version', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: 'Restore server version', exact: true }); await dialog.waitFor();
     assert.equal(requests.length, 0, 'Opening the picker must not restore anything.');
@@ -95,7 +103,29 @@ try {
     await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
     assert.equal(requests.length, 0, 'Cancel must not restore anything.');
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
-    rows.push({ width, emptyBottomGap: gap, populatedBottomGap: readerGap, typography: title, cancelledWithoutRequest: true });
+    const peerFooters = [];
+    for (const [destination, selector] of [['Memory', '.memory-browser'], ['Costs', '.costs-content'], ['Devices', '.devices-compact'], ['Settings', '.model-panel-content']]) {
+      await rail.getByRole('button', { name: destination, exact: true }).click();
+      const body = page.locator(selector); await body.waitFor();
+      if (destination === 'Memory') await page.getByRole('button', { name: 'Write a note', exact: true }).waitFor();
+      if (destination === 'Costs') await page.getByText('No model usage yet.', { exact: true }).waitFor();
+      const padding = await body.evaluate(element => parseFloat(getComputedStyle(element).paddingBottom));
+      assert.equal(padding, 16, `${destination} uses the same footer inset.`);
+      await body.evaluate(element => element.scrollIntoView({ block: 'end' }));
+      await page.screenshot({ path: `artifacts/recovery-controls/footer-${destination.toLowerCase()}-${width}.png` });
+      peerFooters.push({ destination, padding });
+    }
+    checkpointEntries = [{ id: crypto.randomUUID(), pinned: false, checkpoint: { version: 1, id: crypto.randomUUID(), createdAt: new Date().toISOString(), runtimeVersion: '0.16.14', schema: 24, database: { bytes: 1024, hash: 'e'.repeat(64) }, assets: [] } }];
+    await rail.getByRole('button', { name: 'Recovery', exact: true }).click();
+    await page.getByRole('list', { name: 'Saved checkpoints', exact: true }).waitFor();
+    const populatedRecoveryGap = await page.locator('.recovery-content').evaluate(element => element.getBoundingClientRect().bottom - element.querySelector('.recovery-row').getBoundingClientRect().bottom);
+    assert.equal(populatedRecoveryGap, 16, 'Populated Recovery has the same footer inset.');
+    await page.locator('.recovery-row').scrollIntoViewIfNeeded();
+    await page.screenshot({ path: `artifacts/recovery-controls/recovery-populated-${width}.png` });
+    checkpointEntries = [];
+    await rail.getByRole('button', { name: 'Apps', exact: true }).click();
+    await rail.getByRole('button', { name: 'Recovery', exact: true }).click();
+    rows.push({ width, emptyBottomGap: gap, populatedBottomGap: readerGap, recoveryBottomGap: recoveryGap, populatedRecoveryGap, peerFooters, typography: title, cancelledWithoutRequest: true });
   }
   await page.getByRole('button', { name: 'Restore previous version', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Restore server version', exact: true });
