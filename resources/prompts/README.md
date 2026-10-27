@@ -19,6 +19,7 @@ Owner-facing tool fields follow the same writing guidance. Review summaries expl
 ## Runtime prompts
 
 - `conversation.md` interprets incoming messages and defines when to reply, retain a note, or change work.
+- Clear requests authorize the work without task-specific wording. Conversation uses relevant retained evidence before asking for context, answers directly when its reads suffice, and starts or steers a task when the request needs execution. Task instructions require follow-through within the requested scope. Discussion, notes and requests to plan remain separate from implementation authority.
 - Retained conversation exchanges provide past context before the current source. Only the current source authorizes this turn's consequences. The Codex route can continue its existing native thread using the previous interpretation's committed receipt.
 - `conversation-follow-through.md` turns retained task findings into an answer to the exact owner question. It can retrieve missing evidence or request linked continuation of a concrete unfinished part of the original request. Later corrections and publication checks still apply.
 - A task with a nonempty `result.summary` already has its final owner-facing answer. Messages renders it verbatim and skips conversation recomposition. Old composed replacements remain retained but do not hide that original answer. The task's `finish_task` contract requires the complete answer, useful Markdown and links. Legacy tasks without a final answer retain the follow-through path.

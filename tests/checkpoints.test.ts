@@ -59,6 +59,30 @@ test('cancelled or failed checkpoint creation never publishes a partial point or
   } finally { await f.close(); }
 });
 
+test('checkpoint listings reuse verified unchanged files across reads and restart but restoration rechecks content', async () => {
+  const f = await fixture();
+  try {
+    const point = await f.checkpoints.create();
+    let checks = 0;
+    const verify = f.checkpoints.verify.bind(f.checkpoints);
+    f.checkpoints.verify = async (...args) => { checks++; return verify(...args); };
+    await Promise.all([f.checkpoints.list(), f.checkpoints.list()]);
+    const firstChecks = checks;
+    assert.ok(firstChecks <= 1, 'Concurrent listings share verification.');
+    await f.checkpoints.list();
+    assert.equal(checks, firstChecks, 'Unchanged files should not be hashed again for a list.');
+    const restarted = new Checkpoints(f.directory, f.persistence, 'test-runtime');
+    restarted.verify = async (...args) => { checks++; return verify(...args); };
+    assert.equal((await restarted.list())[0]?.checkpoint?.id, point.id);
+    assert.equal(checks, firstChecks, 'A verified listing receipt survives restart.');
+    const path = join(f.directory, 'checkpoints', point.id, 'ada.sqlite');
+    const bytes = await readFile(path); bytes[bytes.length - 1] = bytes[bytes.length - 1]! ^ 1;
+    await writeFile(path, bytes);
+    assert.ok((await restarted.list())[0]?.error, 'Changed content invalidates the cached listing.');
+    await assert.rejects(restarted.verify(point.id), /database content/);
+  } finally { await f.close(); }
+});
+
 test('retention keeps one automatic point and every pinned point', async () => {
   const f = await fixture();
   try {

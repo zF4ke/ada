@@ -414,9 +414,13 @@ export class ConversationClient extends EventEmitter {
     if (!response.ok) throw new Error('Runtime recovery is unavailable.');
     return response.json();
   }
-  async restoreRuntime(id: string, expected: import('../../../packages/protocol/src/self-change.ts').ReleaseReference | null, engine = false) {
-    const response = await this.request('/v1/runtime/restore', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, expected, ...(engine ? { scope: 'engine' } : {}) }) });
-    if (!response.ok) throw new Error('The runtime changed. Refresh before restoring.');
+  async restoreRuntime(id: string, expected: import('../../../packages/protocol/src/self-change.ts').ReleaseReference | null, engine = false, target?: import('../../../packages/protocol/src/self-change.ts').ReleaseReference | null) {
+    const response = await this.request('/v1/runtime/restore', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, expected, ...(target !== undefined ? { target } : {}), ...(engine ? { scope: 'engine' } : {}) }) });
+    if (!response.ok) {
+      const detail = await response.json().catch(() => ({})) as { message?: string; error?: string | { message?: string } };
+      const message = detail.message ?? (typeof detail.error === 'string' ? detail.error : detail.error?.message) ?? 'The runtime changed. Refresh before restoring.';
+      throw new Error(`Restore request rejected: ${message}`);
+    }
   }
   async runToolkit(command: import('../../../packages/protocol/src/toolkit.ts').ToolkitCommand) {
     await this.local.change(state => {

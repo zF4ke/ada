@@ -10,11 +10,9 @@ A Windows assistant that remembers your notes, sees what you share and works wit
 
 </div>
 
-<p align="center"><img src="docs/images/client.png" alt="Ada conversation with a completed task and an inline image attachment" width="800" /></p>
+<p align="center"><img src="docs/images/client.png" alt="Ada floating over a forest desktop, with an interactive trip budget in the conversation" width="1040" /></p>
 
-Previews use example data in the current desktop interface.
-
-This branch documents the experimental 0.16.12 interface. The [stable download](https://github.com/zF4ke/ada/releases/latest) remains separate from [experimental releases](https://github.com/zF4ke/ada/releases).
+The current desktop interface with example data. Controls inside a reply recalculate without another model call.
 
 ## Start using it
 
@@ -28,30 +26,43 @@ Ada and plugin updates appear quietly in **Recovery**. Review and apply them the
 
 ## What you can do
 
-- **Talk and save notes.** Keep original messages, search dismissed history and restore useful exchanges.
-- **Connect what you remember.** Dreaming reviews changed evidence and periodically revisits older notes, retaining warranted connections, corrections and uncertainty. [How notes are selected, timing and controls](docs/guide/memory.md#dreaming-revisits-evidence).
-- **Run independent tasks.** Keep talking while work continues, inspect commands and full results, and stop a task from chat.
-- **Bring earlier work along.** Search T3 Code and Codex history, then import the conversations that matter.
-- **Read Discord notes.** Connect read-only access to active DMs, guilds, channels and relationships, then retain selected messages as memories. [Setup and account-policy limits](docs/guide/discord.md).
-- **Plan with Google.** Find Calendar events and Tasks, then grant write access to schedule events, manage to-dos and mark tasks complete when you ask. [Connection and permissions](docs/guide/connected-tools.md#schedule-events-and-to-dos).
-- **Share your screen.** Choose **Share screen or window** beside the composer, then ask about what you see. Review earlier frames in the sharing timeline. Sharing alone makes no model calls and captures no audio. [Screen-sharing guide](docs/guide/capabilities.md#screensharing-versus-computer-use).
-- **Use Windows apps.** Ask Ada to find a window, inspect it and carry out actions such as clicking, typing or using shortcuts. Visible activity feedback and **Stop** keep control clear. [Computer-use guide](docs/guide/capabilities.md#screensharing-versus-computer-use).
-- **Keep using your PC.** Ada can use isolated browser sessions, native background workspaces and an existing application's background controls. When an operation needs foreground input, it can try a brief interaction in the same app and attempt to return focus before its next model call. Native support varies by application and operation. No VM is bundled. [Supported operations and limits](docs/guide/background-workspace.md).
-- **Work in a browser.** Navigate pages, fill forms and transfer files in an isolated session. Open that browser yourself when a sign-in needs you.
-- **Create and check files.** Read, edit and search files, run commands and tests, and produce documents, PDFs, spreadsheets and presentations with the required runtime installed.
-- **Explore answers.** Adjust native calculators, charts and comparisons directly in a reply.
-- **Connect more tools.** Enable MCP servers, keep JavaScript state during a task, and open independent projects from Apps.
-- **Work with images and audio.** Configure a media API account for image creation, editing, transcription and generated speech.
-- **Choose your models.** Use supported subscriptions, add an OpenRouter model by search or ID, or use a model you loaded locally. [Models and reasoning](docs/guide/models.md).
-- **Make it fit.** Configure keyboard shortcuts, choose whether Ada opens expanded, and adjust sound, notifications and auto-hide.
-- **Extend Ada.** Install and toggle plugins for tools, account connections, views and themes. [Find a package](https://github.com/zF4ke/ada-plugins) or read [Plugins and safe updates](docs/guide/plugins.md).
-- **Improve Ada.** Keep evaluated source changes as retained patch packages, including changes beyond the plugin APIs, and verify the adopted runtime.
+- <img src="docs/images/feature-icons/memory.svg" width="20" height="20" alt="" align="absmiddle" /> **Remember and connect.** Keep original notes, recall their sources and let dreaming revisit useful connections and corrections. [Memory and dreaming](docs/guide/memory.md).
+
+- <img src="docs/images/feature-icons/tasks.svg" width="20" height="20" alt="" align="absmiddle" /> **Work on several things.** Let independent tasks continue while you talk. Inspect their progress, steer them and stop them from chat. [Tasks](docs/guide/work.md).
+
+- <img src="docs/images/feature-icons/plugins.svg" width="20" height="20" alt="" align="absmiddle" /> **Extend Ada.** Add tools, account connections, views and themes through plugins. [Browse packages](https://github.com/zF4ke/ada-plugins) or [build your own](docs/guide/plugins-development.md).
+
+- <img src="docs/images/feature-icons/computer.svg" width="20" height="20" alt="" align="absmiddle" /> **Use Windows apps.** Ask Ada to inspect and operate an app. Background support varies; necessary foreground steps can briefly use your input. [Computer use and background workspaces](docs/guide/background-workspace.md).
+
+- <img src="docs/images/feature-icons/screen.svg" width="20" height="20" alt="" align="absmiddle" /> **Talk about your screen.** Share a window or display and ask about what you see. Sharing alone makes no model calls and captures no audio. [Screen sharing](docs/guide/capabilities.md#screensharing-versus-computer-use).
+
+- <img src="docs/images/feature-icons/interactive.svg" width="20" height="20" alt="" align="absmiddle" /> **Explore an answer.** Adjust calculators, charts and comparisons directly in a reply. [Interactive replies](docs/guide/interactive-replies.md).
+
+- <img src="docs/images/feature-icons/files.svg" width="20" height="20" alt="" align="absmiddle" /> **Create and check files.** Work with code, documents, PDFs, spreadsheets and presentations using the required installed runtimes. [Files and tools](docs/guide/capabilities.md).
+
+- <img src="docs/images/feature-icons/browser.svg" width="20" height="20" alt="" align="absmiddle" /> **Work in a browser.** Research pages, fill forms and transfer files in an isolated session. Open it yourself when a sign-in needs you. [Browser tools](docs/guide/capabilities.md).
+
+- <img src="docs/images/feature-icons/discord.svg" width="20" height="20" alt="" align="absmiddle" /> **Bring Discord into the conversation.** Read available messages and retain selected conversations with their sources. [Connection and account-policy limits](docs/guide/discord.md).
+
+- <img src="docs/images/feature-icons/calendar.svg" width="20" height="20" alt="" align="absmiddle" /> **Plan with Google.** Find Calendar events and Tasks. Grant write access to schedule events and manage to-dos when you ask. [Calendar and Tasks](docs/guide/connected-tools.md#schedule-events-and-to-dos).
+
+- <img src="docs/images/feature-icons/media.svg" width="20" height="20" alt="" align="absmiddle" /> **Work with images and audio.** Connect a media API for image creation, editing, transcription and generated speech. [Images and voice](docs/guide/media.md).
+
+- <img src="docs/images/feature-icons/history.svg" width="20" height="20" alt="" align="absmiddle" /> **Bring earlier work along.** Search T3 Code and Codex history, then import the conversations that matter. [Find and import history](docs/guide/discovery.md).
+
+- <img src="docs/images/feature-icons/models.svg" width="20" height="20" alt="" align="absmiddle" /> **Choose your models.** Use supported subscriptions, add any supported OpenRouter model by search or ID, or use a model you loaded locally. [Models and reasoning](docs/guide/models.md).
+
+- <img src="docs/images/feature-icons/devices.svg" width="20" height="20" alt="" align="absmiddle" /> **Use more than one PC.** Connect to a server or sync knowledge between independent servers. Tasks and credentials stay on their host. [Devices and sync](docs/devices.md).
+
+- <img src="docs/images/feature-icons/source.svg" width="20" height="20" alt="" align="absmiddle" /> **Improve Ada itself.** Keep evaluated source changes as retained patch packages and verify the adopted release. [Personal source](docs/guide/personal-source.md).
+
+- <img src="docs/images/feature-icons/settings.svg" width="20" height="20" alt="" align="absmiddle" /> **Make it fit.** Choose themes, window size, interface scale, shortcuts, sounds, notifications and auto-hide. [Settings](docs/guide/display.md).
 
 Skills and specialized tools load when needed. Long tasks retain recoverable context instead of appending everything to every call.
 
 [How Ada works](docs/guide/how-ada-works.md) explains saved versus processed messages, dreaming, context selection, server work, model costs and the boundaries of sync and recovery.
 
-<p align="center"><img src="docs/images/task-thread.png" alt="Expanded Ada task thread showing reasoning and tool progress" width="800" /></p>
+<p align="center"><img src="docs/images/task-thread.png" alt="Ada task progress in a floating window over the desktop" width="1040" /></p>
 
 [Feature guide](docs/guide/features.md) | [Visual system map](docs/architecture/system-map.md) | [Quality standard](docs/quality.md)
 

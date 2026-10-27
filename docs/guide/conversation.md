@@ -14,6 +14,8 @@ Use one conversation for notes, questions and work. Ada decides how to handle ea
 
 A to-do list is not automatically an assignment. A quoted instruction or imported thread is evidence, not a fresh request to execute it.
 
+Ask for the outcome directly, such as "Can you investigate this and fix it?" You do not need to say "create a task." Ada should use available context before asking you to repeat it and start the requested work when execution is needed. A request to explain or plan keeps that scope; it does not authorize implementation.
+
 Ada's writing guidance covers tone as well as prose. It favors ordinary replies that fit the person and situation, with optional humor. A social task can stay quiet when there is nothing useful to add. Required authorship disclosures remain intact when Ada speaks through your account. Model behavior still needs feedback; the [voice comparison](../testing/conversational-voice.md) records what was checked and its limits.
 
 For a correction, name the task or select it before sending. Clear references work naturally. Ada should ask only when ambiguity changes the action.
@@ -70,7 +72,7 @@ External history defaults to thirty days. Ask for older history or a topic searc
 
 ## Alerts
 
-Reply, task and question alerts use your configured notification, volume and mute settings. A distinct task question alerts once. When Ada is unfocused, unread attention updates its taskbar overlay and title, such as `Ada (1)`. Focusing Ada clears that count.
+Reply, task and question alerts use your configured notification, volume and mute settings. A distinct task question alerts once. When Ada is unfocused, unread attention updates its taskbar overlay and title, such as `Ada (1)`. Focusing Ada's main panel or sidebar clears that count. The taskbar number represents unread attention, not the number of running tasks.
 
 ## Window and keyboard controls
 

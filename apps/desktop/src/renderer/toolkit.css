@@ -1,10 +1,10 @@
-.toolkit-content { padding: 20px 24px 8px; font-size: var(--text-control-size); }
+.toolkit-content { padding: 20px 24px 0; font-size: var(--text-control-size); }
 .toolkit-content > header { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 16px; }
 .toolkit-content h2 { margin: 0; font-size: 14px; font-weight: 600; }
 .toolkit-name, .toolkit-status { display: flex; align-items: center; gap: 10px; }
 .toolkit-name .ui-icon { color: var(--text-success); }
-.toolkit-application { padding: 0; }
-.toolkit-application > :last-child { margin-bottom: 8px; }
+.toolkit-application { padding: 0 0 16px; }
+.toolkit-application > :last-child { margin-bottom: 0; }
 .toolkit-header-actions { display: flex; align-items: center; gap: 8px; }
 .toolkit-purpose, .toolkit-muted { color: var(--text-muted); line-height: 1.6; margin: 8px 0 16px; }
 .toolkit-data { display: grid; gap: 16px; margin: 16px 0 20px; }

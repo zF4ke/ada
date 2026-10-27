@@ -1,23 +1,23 @@
 import assert from 'node:assert/strict';
 import { _electron as electron } from 'playwright';
-import { cp, mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { cp, mkdir, mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
+import { join, resolve, dirname, basename } from 'node:path';
 import { randomUUID } from 'node:crypto';
 
 // Run with native-background-check.mjs. This fixture installs only a disposable client.
 const root = await mkdtemp(resolve('artifacts/prepared-setup-'));
 const data = join(root, 'home'), source = join(data, 'engine-releases', randomUUID(), 'package');
 const release = resolve('release/Ada'), development = join(release, 'resources/development');
-await cp(release, source, { recursive: true, filter: path => path !== development && !path.startsWith(development + '\\') });
-await mkdir(join(data, 'app'), { recursive: true });
-await writeFile(join(data, 'app/Ada.exe'), 'old client fixture');
-await writeFile(join(data, 'app/Uninstall.exe'), 'retained NSIS uninstaller fixture');
-await writeFile(join(data, 'owner-note.txt'), 'retain owner data');
-await writeFile(join(data, 'installation.json'), JSON.stringify({ version: 1, components: { client: true, server: false }, serverPaused: true, startup: { clientAtLogin: false, serverAtLogin: false } }));
-const env = { ...process.env, ADA_SETUP_TEST: '1', ADA_SETUP_DATA_DIR: data, ADA_DATA_DIR: data };
-delete env.ELECTRON_RUN_AS_NODE;
 let setup, other;
 try {
+  await cp(release, source, { recursive: true, filter: path => path !== development && !path.startsWith(development + '\\') });
+  await mkdir(join(data, 'app'), { recursive: true });
+  await writeFile(join(data, 'app/Ada.exe'), 'old client fixture');
+  await writeFile(join(data, 'app/Uninstall.exe'), 'retained NSIS uninstaller fixture');
+  await writeFile(join(data, 'owner-note.txt'), 'retain owner data');
+  await writeFile(join(data, 'installation.json'), JSON.stringify({ version: 1, components: { client: true, server: false }, serverPaused: true, startup: { clientAtLogin: false, serverAtLogin: false } }));
+  const env = { ...process.env, ADA_SETUP_TEST: '1', ADA_SETUP_DATA_DIR: data, ADA_DATA_DIR: data };
+  delete env.ELECTRON_RUN_AS_NODE;
   setup = await electron.launch({ executablePath: join(source, 'Ada.exe'), args: ['--ada-setup'], env });
   const page = await setup.firstWindow();
   await page.waitForFunction(() => document.querySelector('#component-client')?.disabled === false);
@@ -41,4 +41,7 @@ try {
 } finally {
   await other?.close();
   await setup?.close();
+  assert.equal(dirname(resolve(root)), resolve('artifacts'));
+  assert.ok(basename(root).startsWith('prepared-setup-'));
+  await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 }

@@ -39,6 +39,19 @@ export function additionalTaskMessages(request: CodexProposalRequest) {
   }).map(message => ({ key: createHash('sha256').update(JSON.stringify(message)).digest('hex'), message }));
 }
 
+/** Incremental history can omit cached sources; its retention epoch still guards deletion. */
+export function appendingConversationSources(messages: ChatMessage[]) {
+  let anchored = false, appending = false;
+  for (const message of messages) if (message.role === 'user' && typeof message.content === 'string') {
+    try {
+      const value = JSON.parse(message.content);
+      anchored ||= value.conversationSession === 'main' && Object.hasOwn(value, 'retentionEpoch');
+      appending ||= Boolean(value.currentSource && value.history?.mode === 'append' && value.history.direction === 'before');
+    } catch { /* Plain text does not establish incremental coverage. */ }
+  }
+  return anchored && appending;
+}
+
 /** Native conversation caches must discard removed or revised retained sources. */
 export function conversationSources(messages: ChatMessage[]) {
   const sources = new Map<string, { content: string; reply?: string }>();

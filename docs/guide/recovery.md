@@ -44,9 +44,17 @@ Setup checks the reviewed source again after the server stops. If another change
 
 An older installer that only reports missing adopted source does not have this choice. Download a current installer from [Releases](https://github.com/zF4ke/ada/releases/latest).
 
+## Restore a code version
+
+In **Recovery**, choose **Restore previous version** under **Server version** or **App version**. This opens a picker and does not change anything yet. Choose a previously running version retained on this PC, then confirm **Restore**. Cancel leaves the current version active.
+
+Ada checks the retained files before switching. A server restore restarts the server; an app restore restarts the app and server. Your notes, tasks and files stay. Builds needing a separately checked storage migration are unavailable in the picker.
+
 ## Checkpoints
 
 Open **Recovery** to create or inspect a checkpoint. It includes a consistent database and referenced managed files. Pin a point you want to keep.
+
+Ada caches successful listing checks on the server, including across restarts. Unchanged copies do not need another full hash scan just to display the list. Changed files invalidate that receipt; restoration always verifies the complete copy again. The first check of an uncached copy can still take time.
 
 Ada also creates a checkpoint before switching to a self-modified runtime. These automatic recovery points appear even if you never create one yourself. Each is a database snapshot, so an oversized database makes every checkpoint expensive.
 

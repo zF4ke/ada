@@ -13,6 +13,7 @@ import { buildIdentity } from './build-identity.ts';
 import type { ModelConfiguration } from '../../../packages/protocol/src/models.ts';
 import { checkpointDatabaseBytes, checkpointRemovalCandidates, checkpointRetentionPolicy, protectedCheckpoints, type CheckpointRetentionPolicy, type RetentionPoint } from './checkpoint-retention.ts';
 import { openStoredFile, readStoredFile, writeStoredFile, writeStoredChunks } from '../../../packages/security/src/files.ts';
+import { CheckpointListCache } from './checkpoint-list-cache.ts';
 const identity = /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const noSignal = new AbortController().signal;
 
@@ -22,7 +23,7 @@ async function regularFile(path: string) {
 }
 async function fingerprint(path: string, signal: AbortSignal, content = false): Promise<FileIdentity> {
   await regularFile(path);
-  const file = content ? await openStoredFile(path, false) : await open(path, 'r'), hash = createHash('sha256'), buffer = Buffer.alloc(64 * 1024);
+  const file = content ? await openStoredFile(path, false) : await open(path, 'r'), hash = createHash('sha256'), buffer = Buffer.alloc(1024 * 1024);
   let bytes = 0;
   try {
     const before = await file.stat();
@@ -55,11 +56,13 @@ function databaseContents(path: string) {
 
 /** A point becomes visible only after its database and complete asset set pass verification. */
 export class Checkpoints {
+  private readonly listing: CheckpointListCache;
   private readonly root: string;
   private busy = false;
   constructor(dataDirectory: string, private readonly persistence: Pick<Persistence, 'backup' | 'knowledge'>, private readonly build: string | BuildIdentity = buildIdentity,
     private readonly retention: CheckpointRetentionPolicy = checkpointRetentionPolicy) {
     this.root = resolve(dataDirectory, 'checkpoints');
+    this.listing = new CheckpointListCache(this.root);
   }
   private async directory() {
     await mkdir(this.root, { recursive: true });
@@ -174,7 +177,7 @@ export class Checkpoints {
       if (!identity.test(id)) continue;
       const pinned = await this.pinned(id);
       try {
-        const checkpoint = await this.verify(id);
+        const checkpoint = await this.listing.read(id, () => this.verify(id));
         const db = openDatabase(join(this.root, id, 'ada.sqlite'), { readonly: true, fileMustExist: true });
         let deletedRecords: number;
         try { deletedRecords = (db.prepare('SELECT count(*) AS n FROM knowledge_record WHERE deleted_at IS NULL AND record_id IN (SELECT value FROM json_each(?))').get(JSON.stringify(erased)) as { n: number }).n; }

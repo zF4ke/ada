@@ -68,6 +68,24 @@ test('conversation appends new owner context to the native thread and rebuilds w
   } finally { await f.close(); }
 });
 
+test('incremental conversation history preserves native sources until the retention epoch changes', { timeout: 5000 }, async () => {
+  const f = await fixture(), signal = new AbortController().signal;
+  const anchor = (epoch: string | null): ChatMessage => ({ role: 'user', content: JSON.stringify({ conversationSession: 'main', retentionEpoch: epoch }) });
+  const source = (id: string): ChatMessage => ({ role: 'user', content: JSON.stringify({ currentSource: { commandId: id, content: id }, history: { mode: 'append', direction: 'before', items: [] } }) });
+  const request = { sessionId: 'conversation-main', model: 'gpt-6-astra', messages: [anchor(null), source('first')], tools, toolChoice: 'required' as const };
+  const receipt: ChatMessage[] = [{ role: 'assistant', content: null, tool_calls: [{ id: 'read', type: 'function', function: { name: 'read_file', arguments: '{}' } }] },
+    { role: 'tool', tool_call_id: 'read', content: '{"result":{"text":"literal-evidence"}}' }];
+  try {
+    await collect(f.adapter.chat(request, signal));
+    await collect(f.adapter.chat({ ...request, messages: [anchor(null), source('second'), ...receipt] }, signal));
+    assert.equal(f.launches(), 1, 'An incremental history page does not erase earlier native context.');
+    const finish: ChatMessage[] = [{ role: 'assistant', content: null, tool_calls: [{ id: 'finish', type: 'function', function: { name: 'finish_task', arguments: '{}' } }] },
+      { role: 'tool', tool_call_id: 'finish', content: '{"outcome":"succeeded"}' }];
+    await collect(f.adapter.chat({ ...request, messages: [anchor('deleted-source'), source('third'), ...finish] }, signal));
+    assert.equal(f.launches(), 2, 'An erased source still invalidates the native cache.');
+  } finally { await f.close(); }
+});
+
 test('a task continues the same native Codex turn with the actual journaled tool result', { timeout: 5000 }, async () => {
   const f = await fixture(), signal = new AbortController().signal;
   const request = { sessionId: 'fixture-task', model: 'gpt-6-astra', messages: [{ role: 'user' as const, content: 'Read, then finish after observing the exact result.' }], tools, toolChoice: 'required' as const };

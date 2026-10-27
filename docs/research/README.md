@@ -10,7 +10,8 @@ For an investigation, search by its subject or follow a source link from the rel
 
 These records explain earlier decisions. Their status claims may be out of date.
 
-- [Implementation coverage](../architecture/original-plan-status.md)
+- [Historical implementation coverage](../architecture/original-plan-status.md)
+- [September specification review](../archive/spec-review-2026-09-30.md)
 - [Historical schema proposal](../architecture/schema.sql)
 - [Architecture planning issue](https://github.com/zF4ke/ada/issues/9)
 - [Original implementation handoff](https://github.com/zF4ke/ada/issues/17)

@@ -133,7 +133,7 @@ async function main() {
   ipcMain.handle('ada:toolkit-action', (event, command: unknown) => { guard(event); return conversation.runToolkit(parseToolkitCommand(command)); });
   ipcMain.handle('ada:checkpoints', event => { guard(event); return conversation.checkpointRequest(); });
   ipcMain.handle('ada:runtime-state', event => { guard(event); return conversation.runtimeState(); });
-  ipcMain.handle('ada:runtime-restore', (event, id: string, expected: import('../../../packages/protocol/src/self-change.ts').ReleaseReference | null, engine?: boolean) => { guard(event); return conversation.restoreRuntime(id, expected, engine); });
+  ipcMain.handle('ada:runtime-restore', (event, id: string, expected: import('../../../packages/protocol/src/self-change.ts').ReleaseReference | null, engine?: boolean, target?: import('../../../packages/protocol/src/self-change.ts').ReleaseReference | null) => { guard(event); return conversation.restoreRuntime(id, expected, engine, target); });
   ipcMain.handle('ada:deletion-preview', (event, roots: string[]) => { guard(event); return conversation.deletionRequest('plan', { roots }); });
   ipcMain.handle('ada:deletion-erase', (event, request: unknown) => { guard(event); return conversation.deletionRequest('erase', request); });
   ipcMain.handle('ada:checkpoint-create', (event, id: string) => { guard(event); return conversation.checkpointRequest('', { id }); });
@@ -257,7 +257,7 @@ async function main() {
   companion = attachShareCompanion(view, presentation, navigation, () => Boolean(local.read().keepOpen));
   const notices = new Set<Notification>();
   let alertHost = '';
-  const foreground = () => view.isVisible() && !view.isMinimized() && view.isFocused();
+  const foreground = () => view.isVisible() && !view.isMinimized() && (view.isFocused() || navigation.focused());
   const alerts = new DesktopAlerts(local, foreground, (alert, preferences) => {
     if (!preferences.muted && preferences.volume > 0) view.webContents.send('ada:alert-sound', { sound: alert.kind === 'tasks' ? preferences.taskSound : preferences.messageSound, volume: preferences.volume });
     if (!preferences[alert.kind] || foreground() || !Notification.isSupported()) return;
@@ -275,6 +275,7 @@ async function main() {
   conversation.on('alert-event', (host, event) => { void alerts.event(host, event).catch(alertFailure); });
   view.on('page-title-updated', event => event.preventDefault());
   view.on('focus', () => { if (alertHost) void alerts.read(alertHost).catch(alertFailure); });
+  navigation.rail.on('focus', () => { if (alertHost) void alerts.read(alertHost).catch(alertFailure); });
   ipcMain.handle('ada:alert-settings', event => { guard(event); return local.read().alertPreferences ?? defaultAlerts; });
   ipcMain.handle('ada:alert-settings-save', async (event, value: unknown) => { guard(event); const preferences = parseAlertPreferences(value); await local.change(state => ({ ...state, alertPreferences: preferences })); return preferences; });
   let reminderTimer: ReturnType<typeof setTimeout> | undefined;

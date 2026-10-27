@@ -214,28 +214,29 @@ export async function startServer(dataDirectory: string, options: { suspended?: 
         answer(response, 200, { stopped: true });
       } else if (request.method === 'GET' && url.pathname === '/v1/runtime') {
         const releases = new RuntimeReleases(dataDirectory);
-          answer(response, 200, { selection: await releases.selection(), build: { version: buildIdentity.version, commit: buildIdentity.commit }, desktop: await releases.desktopStatus(), changes: (await releases.switches()).map(({ request, result }) => ({ id: request.id, mode: request.mode, createdAt: request.createdAt, status: result?.status ?? 'pending', error: result?.error })), engines: await new EngineState(dataDirectory).status() });
+          answer(response, 200, { selection: await releases.selection(), versions: await releases.restoreVersions(), build: { version: buildIdentity.version, commit: buildIdentity.commit }, desktop: await releases.desktopStatus(), changes: (await releases.switches()).map(({ request, result }) => ({ id: request.id, mode: request.mode, createdAt: request.createdAt, status: result?.status ?? 'pending', error: result?.error })), engines: await new EngineState(dataDirectory).status() });
       } else if (request.method === 'POST' && url.pathname === '/v1/runtime/restore') {
-        const body = await read() as { id?: string; expected?: ReleaseReference | null; scope?: 'engine' };
-        if (!body || typeof body.id !== 'string' || !/^[a-f0-9-]{36}$/.test(body.id) || !('expected' in body) || Object.keys(body).some(key => !['id', 'expected', 'scope'].includes(key)) || body.scope !== undefined && body.scope !== 'engine') throw new ModelError('invalid_request', 'Invalid runtime restoration.');
+        const body = await read() as { id?: string; expected?: ReleaseReference | null; target?: ReleaseReference | null; scope?: 'engine' };
+        if (!body || typeof body.id !== 'string' || !/^[a-f0-9-]{36}$/.test(body.id) || !('expected' in body) || Object.keys(body).some(key => !['id', 'expected', 'scope', 'target'].includes(key)) || body.scope !== undefined && body.scope !== 'engine') throw new ModelError('invalid_request', 'Invalid runtime restoration.');
+        if (body.target !== undefined && body.target !== null && (typeof body.target !== 'object' || !/^[a-f0-9-]{36}$/.test(body.target.id) || !/^[a-f0-9]{64}$/.test(body.target.hash) || Object.keys(body.target).some(key => !['id', 'hash'].includes(key)))) throw new ModelError('invalid_request', 'Invalid restoration target.');
         if (body.scope === 'engine') {
           const engines = new EngineState(dataDirectory), prior = (await engines.requests()).find(value => value.id === body.id);
           if (prior) {
-            if (prior.taskId !== null || prior.mode !== 'restore' || !sameRelease(prior.expected, body.expected!)) throw new CommandError('conflict', 'That restoration identity has different content.');
+            if (prior.taskId !== null || prior.mode !== 'restore' || !sameRelease(prior.expected, body.expected!) || body.target !== undefined && !sameRelease(prior.target, body.target)) throw new CommandError('conflict', 'That restoration identity has different content.');
             answer(response, 200, { id: body.id, requested: true }); return;
           }
           const selection = await engines.selection();
           if (!selection || !sameRelease(selection.current, body.expected!)) throw new CommandError('conflict', 'The app version changed. Refresh before restoring.');
-          answer(response, 200, await engines.request({ id: body.id, taskId: null, expected: selection.current, target: selection.previous, mode: 'restore', reason: 'Owner requested app restoration from Recovery.', createdAt: new Date().toISOString() })); return;
+          answer(response, 200, await engines.request({ id: body.id, taskId: null, expected: selection.current, target: body.target === undefined ? selection.previous : body.target, mode: 'restore', reason: 'Owner requested app restoration from Recovery.', createdAt: new Date().toISOString() })); return;
         }
         const releases = new RuntimeReleases(dataDirectory), prior = (await releases.switches()).find(entry => entry.request.id === body.id);
         if (prior) {
-          if (prior.request.taskId !== null || prior.request.mode !== 'restore' || !sameRelease(prior.request.expected, body.expected!)) throw new CommandError('conflict', 'That restoration identity has different content.');
+          if (prior.request.taskId !== null || prior.request.mode !== 'restore' || !sameRelease(prior.request.expected, body.expected!) || body.target !== undefined && !sameRelease(prior.request.target, body.target)) throw new CommandError('conflict', 'That restoration identity has different content.');
           answer(response, 200, { requested: true, id: body.id });
         } else {
           const selection = await releases.selection();
           if (!selection || !sameRelease(selection.current, body.expected!)) throw new CommandError('conflict', 'The active runtime changed. Refresh before restoring.');
-          answer(response, 200, await releases.request({ id: body.id, taskId: null, expected: selection.current, target: selection.previous, mode: 'restore', reason: 'Owner requested restoration from Recovery.', createdAt: new Date().toISOString() }));
+          answer(response, 200, await releases.request({ id: body.id, taskId: null, expected: selection.current, target: body.target === undefined ? selection.previous : body.target, mode: 'restore', reason: 'Owner requested restoration from Recovery.', createdAt: new Date().toISOString() }));
         }
       } else if (request.method === 'GET' && url.pathname === '/v1/toolkit') {
         answer(response, 200, await new ToolkitPrograms(dataDirectory).catalog(persistence));

@@ -59,7 +59,7 @@ export function Toolkit({ state }: { state: DesktopState }) {
     <ExternalProjects refresh={refresh} />
     <PluginApplications />
     {applications?.length === 0 && <EmptyState icon="grid" title="Build something useful with Ada">Ask Ada to make a small app for a recurring task. Its controls and saved data will appear here.</EmptyState>}
-    <div className="toolkit-app-list">{applications?.map(application => <button className="toolkit-app-link" key={application.application} data-reader-trigger={`app:${application.application}`} onClick={() => reader.open(application.application)}><Icon name="window" /><span><strong>{application.name}</strong><small>{application.purpose}</small></span><Icon name="arrow" /></button>)}</div>
+    {Boolean(applications?.length) && <div className="toolkit-app-list">{applications?.map(application => <button className="toolkit-app-link" key={application.application} data-reader-trigger={`app:${application.application}`} onClick={() => reader.open(application.application)}><Icon name="window" /><span><strong>{application.name}</strong><small>{application.purpose}</small></span><Icon name="arrow" /></button>)}</div>}
     </>}
   </div>;
 }

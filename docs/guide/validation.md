@@ -25,7 +25,7 @@ Local-model protocol tests use fake servers. They do not load a real model or st
 
 Google Calendar and Tasks checks use fake OAuth and HTTP responses, real Windows credential protection and the actual Settings renderer. Current native checks cover 460px and 760px, icon alignment, read/write consent routing and unchanged typography. Protocol checks cover separate API failures, read-only grants, permission upgrades and downgrades, pagination, token refresh, Stop, conditional edits, read-back verification and interrupted-write recovery. The owner reported a successful live Tasks search for BG Expansion. Write access still requires explicit Google consent, and no live Google entry was changed for qualification.
 
-The manual has 18 editable diagrams and a 38-page PDF. The release review inspects every exported figure and rendered page. Browser exports retain the source SVG hash so a stale image cannot satisfy that review.
+The manual has 18 editable diagrams and a 43-page PDF. The release review inspects every exported figure and rendered page. Browser exports retain the source SVG hash so a stale image cannot satisfy that review.
 
 Sync progress checks use two real persistence workers and loopback HTTP. They cover both directions, streamed byte counts, a delayed merge, failure, repeat transfers and an older peer without progress receipts. A dated-history test checks original source dates, revision identities, validity ranges and Memory ordering through repeated exchanges and a database reopen. The Devices renderer is checked at 460px, 740px and 900px. These fixtures do not establish transfer performance between two physical PCs.
 

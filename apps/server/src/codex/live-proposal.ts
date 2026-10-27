@@ -5,7 +5,7 @@ import { launchCodex, CodexRpcError } from './client.ts';
 import { requestedCodexModel } from './discovery.ts';
 import { NativeCodexTurn } from './native-turn.ts';
 import { codexInput } from './input.ts';
-import { additionalTaskMessages, codexContinuityKey, codexImageMessages, conversationSources, nativeObservedResult } from './continuity-key.ts';
+import { additionalTaskMessages, appendingConversationSources, codexContinuityKey, codexImageMessages, conversationSources, nativeObservedResult } from './continuity-key.ts';
 import { codexTurnError } from './errors.ts';
 import { ModelError, ToolProposalError } from '../models/json.ts';
 import { progressStream } from '../models/progress-stream.ts';
@@ -35,9 +35,10 @@ export class LiveCodexProposals {
     const images = codexImageMessages(request.messages), imageKeys = new Set(images.map(item => item.key));
     const changedImages = live && [...live.images].some(key => !imageKeys.has(key));
     const sources = conversationSources(request.messages);
+    const appending = appendingConversationSources(request.messages);
     const changedSources = live && [...live.sources].some(([id, previous]) => {
       const current = sources.get(id);
-      return !current || current.content !== previous.content || previous.reply !== undefined && current.reply !== previous.reply;
+      return current ? current.content !== previous.content || previous.reply !== undefined && current.reply !== previous.reply : !appending;
     });
     if (live?.inUse) throw new ModelError('codex_session_busy', 'This task already has active Codex inference.');
     if (live && (live.key !== key || changedSources || changedImages || !live.turn.pending.size || [...live.turn.pending.values()].some(call => nativeObservedResult(request.messages, call.proposal) === undefined))) {
@@ -64,7 +65,7 @@ export class LiveCodexProposals {
         } catch (error) { try { await turn?.close(); } finally { await input.cleanup(); } throw error; }
       }
       live.inUse = true;
-      live.sources = sources;
+      live.sources = appending ? new Map([...live.sources, ...sources]) : sources;
       yield { kind: 'identity', id: `codex:${live.threadId}` };
       const current = live;
       const boundary = yield* progressStream(report => {

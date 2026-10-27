@@ -53,7 +53,7 @@ export function Recovery() {
     <div className="recovery-heading"><h2><Icon name="checkpoint" />Checkpoints</h2><button className="recovery-create" disabled={busy} onClick={() => void create()}>
       <Icon name={busy ? 'refresh' : 'checkpoint'} className={busy ? 'recovery-working' : ''} />{busy ? 'Working…' : 'Create checkpoint'}
     </button></div>
-    <p className="recovery-description">Keeps the latest three, plus anything you pin.</p>
+    <p className="recovery-description">Keeps a recovery fallback and your pinned copies.</p>
     {error && <InlineNotice tone="danger"><span>{error}</span><button disabled={busy} onClick={() => {
       if (pendingId.current) void create(); else { setError(undefined); void refresh().catch(() => setError('Could not load checkpoints.')); }
     }}>Retry</button></InlineNotice>}

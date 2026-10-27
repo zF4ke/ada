@@ -7,6 +7,7 @@ import { sameRelease } from './releases.ts';
 import { readStoredFile, writeStoredFile } from '../../../../packages/security/src/files.ts';
 import { setTimeout as delay } from 'node:timers/promises';
 import { requireCurrentBase, sourceManifest } from './base.ts';
+import { restoreVersions } from './restore-versions.ts';
 
 export type EngineInstallation = { node: string; server: string; desktop: string };
 export type EngineMigration = { package: ReleaseReference; direction: 'forward' | 'reverse'; hash: string; fromSchema: string; toSchema: string; lower: ReleaseReference | null };
@@ -126,7 +127,7 @@ export class EngineState {
     const selected = await this.selection();
     if (!sameRelease(selected?.current ?? null, request.expected)) throw new Error('The selected engine changed. Read runtime_state again.');
     if (sameRelease(request.target, request.expected)) throw new Error('That engine is already active.');
-    if (request.mode === 'adopt' && !request.target || request.mode === 'restore' && (!selected || !sameRelease(selected.previous, request.target))) throw new Error('Choose an evaluated engine package, or the previous selection for restoration.');
+    if (request.mode === 'adopt' && !request.target || request.mode === 'restore' && (!selected || !sameRelease(selected.previous, request.target) && !(await this.restoreVersions()).some(version => version.available && sameRelease(version.reference, request.target)))) throw new Error('Choose an evaluated package or an available previously running version.');
     if (request.mode === 'adopt') {
       const source = await sourceManifest(resolve(this.root, '..'), 'engine-releases', request.target!);
       await requireCurrentBase(resolve(this.root, '..'), source.base, source.proposalId);
@@ -158,9 +159,13 @@ export class EngineState {
     }
     const desktop = await this.read<{ reference: ReleaseReference | null; error: string }>(join(this.root, 'desktop-failed.json'));
     const actual = await this.read<{ reference: ReleaseReference | null; observedAt: string }>(join(this.root, 'desktop-status.json'));
-    return { selection: selection ? { ...selection, provisional: Boolean(selection.current) } : null, changes,
+    return { selection: selection ? { ...selection, provisional: Boolean(selection.current) } : null, changes, versions: await this.restoreVersions(),
       ...(actual || desktop && sameRelease(desktop.reference, selection?.current ?? null) ? { desktop: { reference: actual?.reference ?? null, observedAt: actual?.observedAt ?? '',
         ...(desktop && sameRelease(desktop.reference, selection?.current ?? null) ? { error: desktop.error } : {}) } } : {}) };
+  }
+  async restoreVersions() {
+    const history = (await this.handoffs()).filter(item => item.phase === 'committed').flatMap(item => [item.request.expected, item.request.target]);
+    return restoreVersions(resolve(this.root, '..'), 'engine-releases', await this.selection(), history);
   }
   async prepare(value: EngineHandoff) {
     const { request } = value;

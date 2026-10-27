@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Schedule, ScheduleControl, ScheduleOccurrence, SchedulePage, ScheduleSpec, ReminderPage } from '../../../../packages/protocol/src/schedules.ts';
 import { ScrollLoader } from './scroll-loader.tsx';
-import { Icon, IconButton, InlineNotice, TextButton } from './design-system/components.tsx';
+import { Icon, IconButton, InlineNotice, TextButton, ViewTitle } from './design-system/components.tsx';
 import { Disclosure } from './design-system/disclosure.tsx';
 import { SelectField } from './design-system/select.tsx';
 import './scheduled-work.css';
@@ -100,8 +100,8 @@ export function ScheduledWork({ api, ready = true, connectionEpoch = 0 }: { api:
   return <section className="scheduled-work" aria-label="Scheduled work">
     {reminders?.items.map(reminder => <div className="scheduled-reminder" role="status" key={reminder.id}><Icon name="clock" /><p>{reminder.text}</p><IconButton icon="check" label="Dismiss reminder" onClick={() => { void api.acknowledgeReminder(reminder.id).then(refresh).catch(() => setError('Could not dismiss this reminder.')); }} /></div>)}
     <ScrollLoader cursor={ready ? reminders?.nextCursor : null} busy={loading} error={moreError} load={() => more('reminders')} label="Loading more reminders..." />
-    <div className="schedule-heading">
-      <h2><Icon name="clock" />Scheduled{page?.items.length ? <span className="schedule-count">{page.items.length}</span> : null}</h2>
+    <div className="schedule-heading view-heading">
+      <ViewTitle icon="clock">Scheduled{page?.items.length ? <span className="schedule-count">{page.items.length}</span> : null}</ViewTitle>
       <TextButton icon="history" aria-pressed={finished} onClick={() => { scheduleCursors.current = []; setPage(undefined); setFinished(value => !value); }}>{finished ? 'Upcoming only' : 'Show history'}</TextButton>
     </div>
       {error && <InlineNotice tone="danger">{error}</InlineNotice>}

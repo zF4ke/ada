@@ -10,6 +10,8 @@ Task-start messages show a short description with a link to the task thread. The
 
 Ask for the result you want, including the checks that matter.
 
+Ada should investigate relevant findings and finish the requested checks and delivery before reporting completion. If a method fails, it should inspect the failure and try an available alternative. Missing access or a decision only you can make can still require a question. Planning and explanation requests keep their stated scope.
+
 > Create the file, open it again, check the totals and send it here.
 
 Open **Tasks** to switch between **All tasks**, **Active** and **Scheduled** work. Select a task's title to open its reader. **Activity** contains responses, supplied thinking, tool calls and retained results. **Summary** contains the full request, progress and delivered files. **Evidence** shows selected memories, gaps and exclusions. Expand the window for a longer read.

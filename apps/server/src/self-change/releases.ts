@@ -2,6 +2,7 @@ import { verifyComposition } from './plugin-composition.ts';
 import type { BuildComposition, PluginRef } from '../../../../packages/protocol/src/plugins.ts';
 import { canonical } from '../../../../packages/plugins/src/identity.ts';
 import { createHash, randomUUID } from 'node:crypto';
+import { restoreVersions } from './restore-versions.ts';
 import { copyFile, link, lstat, mkdir, open, readFile, readdir, realpath, rename, unlink } from 'node:fs/promises';
 import { isAbsolute, join, relative, resolve } from 'node:path';
 import type { BuildIdentity } from '../../../../packages/protocol/src/recovery.ts';
@@ -143,6 +144,10 @@ export class RuntimeReleases {
     try { return JSON.parse(await readFile(join(this.root, 'active.json'), 'utf8')) as RuntimeSelection; }
     catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null; throw error; }
   }
+  async restoreVersions() {
+    const history = (await this.switches()).filter(item => item.result?.status === 'adopted').flatMap(item => [item.request.expected, item.request.target]);
+    return restoreVersions(this.directory, 'runtime-releases', await this.selection(), history);
+  }
   async desktopStatus(): Promise<import('../../../../packages/protocol/src/self-change.ts').RuntimeRecoveryState['desktop']> {
     try {
       const value = JSON.parse(await readFile(join(this.directory, 'desktop', 'runtime-status.json'), 'utf8'));
@@ -169,7 +174,7 @@ export class RuntimeReleases {
     const selection = await this.selection();
     if (!sameRelease(selection?.current ?? null, request.expected)) throw new Error('The active runtime changed. Read it again before requesting a switch.');
     if (sameRelease(request.target, request.expected)) throw new Error('That runtime is already active.');
-    if (request.mode === 'restore' && (!selection || !sameRelease(request.target, selection.previous))) throw new Error('Choose the previous active runtime for restoration.');
+    if (request.mode === 'restore' && (!selection || !sameRelease(request.target, selection.previous) && !(await this.restoreVersions()).some(version => version.available && sameRelease(version.reference, request.target)))) throw new Error('Choose an available previously running runtime for restoration.');
     if (request.mode === 'adopt' && !request.target) throw new Error('Choose a staged release.');
     if (request.target) {
       const target = await this.verify(request.target);
