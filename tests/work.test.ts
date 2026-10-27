@@ -22,6 +22,23 @@ const command = (task: Task, kind: 'stop' | 'pause' | 'resume'): TaskCommand => 
 const operation = (resources: Resource[] = []): OperationRequest => ({ id: randomUUID(), effectKey: randomUUID(), adapter: 'fixture', request: { text: 'work' }, resources });
 const outcome = (attemptId: string, released = true) => ({ id: randomUUID(), attemptId, outcome: 'succeeded' as const, result: { verified: true }, released });
 
+test('hosted source eligibility comes from successful search receipts in the same task', async () => {
+  const f = await fixture();
+  try {
+    const task=f.work.apply(start('Read indexed public sources.'))[0]!,claim=f.work.claim()!;
+    const other=f.work.apply(start('Keep task evidence separate.'))[0]!;
+    const url='https://publisher.org/article/';
+    const search=f.work.admit(claim,{id:randomUUID(),effectKey:'search:eligible',adapter:'web_search',request:{query:'public article',count:2},resources:[]},randomUUID()).attempt;
+    assert.deepEqual(f.work.indexedPublicSources(task.id,[url]),[]);
+    f.work.observe({...outcome(search.id),result:{provider:'serper',results:[{url}]}});
+    assert.deepEqual(f.work.indexedPublicSources(task.id,[url]),[url]);
+    assert.deepEqual(f.work.indexedPublicSources(other.id,[url]),[]);
+    const failed=f.work.admit(claim,{id:randomUUID(),effectKey:'search:failed',adapter:'web_search',request:{query:'another article',count:2},resources:[]},randomUUID()).attempt;
+    f.work.observe({...outcome(failed.id),outcome:'failed',result:{provider:'serper',results:[{url:'https://publisher.org/unverified'}]}});
+    assert.deepEqual(f.work.indexedPublicSources(task.id,['https://publisher.org/unverified']),[]);
+  } finally { await f.close(); }
+});
+
 test('desktop event acknowledgments update only newly acknowledged deliveries', async () => {
   const f = await fixture(), db = new Database(f.path);
   try {

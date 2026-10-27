@@ -946,7 +946,7 @@ export class WorkCoordinator extends EventEmitter {
             }, proposal.name === 'import_image');
           } else if (proposal.name === 'read_web_sources') {
             await this.persistence.work('markSent', claim, attempt.id); signal.throwIfAborted();
-            execution = await this.tools.readWebSources(this.persistence, task.id, proposal.arguments, signal);
+            execution = await this.tools.readWebSources(this.persistence, task.id, proposal.arguments, signal, { claim, attemptId: attempt.id });
           } else if (diagnosticToolNames.has(proposal.name)) {
             await this.persistence.work('markSent', claim, attempt.id); signal.throwIfAborted();
             execution = { outcome: 'succeeded' as const, released: true, value: await readDiagnosticTool(this.persistence, proposal.name, proposal.arguments) };

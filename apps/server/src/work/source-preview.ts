@@ -16,7 +16,7 @@ function excerpt(value: Record<string, unknown>, text: string, limit: number, fo
 }
 function sourcePreview(source: Record<string, unknown>, limit: number, structuredText?: string) {
   const result: Record<string, unknown> = {};
-  for (const key of ['url', 'requestedUrl', 'status', 'hash', 'bytes', 'contentType', 'retrievedAt', 'ok', 'retained', 'missingFields', 'format', 'readable', 'untrusted', 'textFormat', 'dataOmitted', 'jsonFragment']) {
+  for (const key of ['url', 'requestedUrl', 'status', 'hash', 'bytes', 'contentType', 'retrievedAt', 'retrieval', 'ok', 'retained', 'missingFields', 'format', 'readable', 'untrusted', 'textFormat', 'dataOmitted', 'jsonFragment']) {
     if (Object.hasOwn(source, key) && (key !== 'requestedUrl' || source.requestedUrl !== source.url)) result[key] = source[key];
   }
   for (const key of ['title', 'error', 'instruction', 'qualification']) if (typeof source[key] === 'string') {

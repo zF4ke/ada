@@ -16,6 +16,8 @@ import { sourcePassages } from './passages.ts';
 import { documentIdentity, documentPageChanges, findDocumentPageChanges, type DocumentTextExtraction } from './document-pages.ts';
 import { documentFindRange } from './document-find.ts';
 import { isDeepStrictEqual } from 'node:util';
+import type { SourceDocument } from '../work/web-sources.ts';
+import type { WebOriginal } from './web-retention.ts';
 
 const text = { type: 'string', minLength: 1, maxLength: 64_000 };
 const shape = (properties: Record<string, unknown>) => ({ type: 'object', additionalProperties: false, properties, required: Object.keys(properties) });
@@ -32,7 +34,7 @@ const conflict = (message: string): never => { throw new CommandError('context_s
 
 /** Commits selected evidence and change review together; checks them again at dispatch. */
 export class KnowledgeContext {
-  constructor(private readonly db: Database.Database, private readonly knowledge: Pick<KnowledgeStore, 'inspect' | 'reference' | 'inspectPassage' | 'lineage' | 'commit'>,
+  constructor(private readonly db: Database.Database, private readonly knowledge: Pick<KnowledgeStore, 'inspect' | 'reference' | 'inspectPassage' | 'lineage' | 'commit' | 'retainWebDocument'>,
     private readonly search: Pick<KnowledgeSearch, 'query' | 'references'>, private readonly work: Pick<WorkStore, 'task' | 'rebaseProgress' | 'attempt' | 'markSent' | 'observe'>) {}
   currentReference(taskId: string) {
     return this.db.prepare('SELECT activation_id AS id FROM active_knowledge WHERE task_id=?').get(taskId) as { id: string } | undefined;
@@ -97,6 +99,16 @@ export class KnowledgeContext {
       const records = this.knowledge.commit({ id: attempt.id, causeId: attempt.id, changes }, reviews);
       return this.work.observe({ id: randomUUID(), attemptId, outcome: 'succeeded', released: true,
         result: { records: records.map(record => ({ recordId: record.recordId, revisionId: record.revisionId })), reviewed: reviews.length } });
+    })();
+  }
+  retainWebDocument(claim: TaskClaim, attemptId: string, document: SourceDocument, asset: WebOriginal) {
+    return this.db.transaction(() => {
+      const attempt = this.work.attempt(attemptId);
+      if (!attempt || attempt.taskId !== claim.taskId || attempt.adapter !== 'read_web_sources' || attempt.outcome !== 'pending') return conflict('Unknown active web read.');
+      const request = attempt.request as { sources?: { url?: unknown }[] };
+      if (!Array.isArray(request.sources) || !request.sources.some(source => source.url === document.requestedUrl)) return conflict('The web response does not belong to this admitted source request.');
+      this.work.markSent(claim, attemptId);
+      return this.knowledge.retainWebDocument(claim.taskId, document, asset);
     })();
   }
   retainDocumentExtraction(claim: TaskClaim, attemptId: string, extracted: DocumentTextExtraction) {

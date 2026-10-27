@@ -344,15 +344,17 @@ export class LocalTools {
   screenOwnerResponse(taskId: string) { this.screen.ownerResponded(taskId); }
   async screenTaskState(taskId: string, running: boolean, waiting: boolean, waitingForResources = false) { if (!running) await this.background.closeTask(taskId); await this.screen.taskState(taskId, running, waiting, waitingForResources); }
   backgroundOperation(persistence: Persistence, taskId: string, args: Record<string, unknown>, signal: AbortSignal, authorize: () => Promise<boolean>) { return this.background.execute(persistence, taskId, args, signal, authorize); }
-  async readWebSources(persistence: Persistence, taskId: string, args: Record<string, unknown>, signal: AbortSignal) {
-    const value = await new WebSourceReader().read(args.sources as Parameters<WebSourceReader['read']>[0], signal, async (document, original) => {
+  async readWebSources(persistence: Persistence, taskId: string, args: Record<string, unknown>, signal: AbortSignal, admission?: { claim: TaskClaim; attemptId: string }) {
+    const requests = args.sources as Parameters<WebSourceReader['read']>[0];
+    const indexed = await persistence.work('indexedPublicSources', taskId, requests.map(source => source.url));
+    signal.throwIfAborted();
+    const value = await new WebSourceReader(fetch, 12000, 8 * 1024 * 1024, new Set(indexed)).read(requests, signal, async (document, original) => {
+      signal.throwIfAborted();
       const asset = await new KnowledgeAssets(this.directory, persistence).stage(original);
-      const source = await persistence.knowledge('capture', { id: randomUUID(), causeId: randomUUID(), source: { kind: 'source', origin: 'observation',
-        text: JSON.stringify(document), occurredAt: document.retrievedAt, external: { namespace: `ada/web/${taskId}`, id: randomUUID() } } });
-      const [raw] = await persistence.knowledge('commit', { id: randomUUID(), causeId: randomUUID(), changes: [{ recordId: randomUUID(), revisionId: randomUUID(), baseRevisionId: null,
-        content: { kind: 'asset', name: 'Original web response', mediaType: document.contentType.split(';')[0] || 'text/plain', ...asset, purpose: `Original response from ${document.url}` },
-        links: [{ recordId: source.recordId, revisionId: source.revisionId, role: 'derived_from' }] }] });
-      return { source: { recordId: source.recordId, revisionId: source.revisionId }, original: { recordId: raw!.recordId, revisionId: raw!.revisionId, ...asset } };
+      signal.throwIfAborted();
+      return admission
+        ? persistence.context('retainWebDocument', admission.claim, admission.attemptId, document, asset)
+        : persistence.knowledge('retainWebDocument', taskId, document, asset);
     });
     signal.throwIfAborted();
     const succeeded = value.sources.filter(source => source && typeof source === 'object' && 'ok' in source && source.ok === true).length;

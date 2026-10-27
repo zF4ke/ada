@@ -24,6 +24,7 @@ import { liveProcessEffect, liveProcessEffectSql } from './process-effect.ts';
 import { projectTaskProgress, taskProgressPolicy, type ProgressAttempt } from './task-progress.ts';
 import { registeredDeferredTools, resolveToolDiscovery, type ToolFamily } from './tool-catalog.ts';
 import { discoveredToolNames } from './tool-discovery-store.ts';
+import { indexedPublicDocuments } from './public-reader.ts';
 import { completionInputWaitReason, deferredCompletion, hasPendingCompletionInput, pendingCompletionInputSql } from './completion-input.ts';
 import type { Task, TaskClaim, TaskCommand, TaskEvent, WorkSnapshot, OperationRequest, WorkAttempt, AttemptObservation, Resource } from '../../../../packages/protocol/src/work.ts';
 
@@ -477,6 +478,11 @@ export class WorkStore {
   }
   attempts(taskId: string): WorkAttempt[] {
     return (this.db.prepare('SELECT a.attempt_id AS id FROM operation_attempt a JOIN operation o USING(operation_id) WHERE o.task_id=? ORDER BY a.admitted_at,a.attempt_number').all(taskId) as { id: string }[]).map(row => this.attempt(row.id)!);
+  }
+  indexedPublicSources(taskId: string, requested: string[]): string[] {
+    const rows=this.db.prepare(`SELECT a.result FROM operation_attempt a JOIN operation o USING(operation_id)
+      WHERE o.task_id=? AND o.adapter='web_search' AND a.outcome='succeeded' ORDER BY a.admitted_at DESC LIMIT 256`).all(taskId) as {result:string}[];
+    return indexedPublicDocuments(rows.map(row=>JSON.parse(row.result)),requested.slice(0,8));
   }
   allAttemptsReleased(taskId: string) {
     return !this.db.prepare(`SELECT 1 FROM operation_attempt a JOIN operation o USING(operation_id)

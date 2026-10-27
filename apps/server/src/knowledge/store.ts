@@ -7,6 +7,8 @@ import { validateKnowledge, validateSource, type KnowledgeReviewDecision } from 
 import { knowledgeConnections } from './connections.ts';
 import { SqlStatements } from '../statements.ts';
 import { knowledgeUsage } from './usage.ts';
+import { retainWebDocument, type WebOriginal } from './web-retention.ts';
+import type { SourceDocument } from '../work/web-sources.ts';
 
 const hash = (value: string) => createHash('sha256').update(value).digest('hex');
 function canonical(value: unknown): string {
@@ -334,6 +336,9 @@ export class KnowledgeStore {
     if (typeof namespace !== 'string' || !namespace.length || namespace.length > 256 || typeof id !== 'string' || !id.length || id.length > 4096) invalid('Invalid source identity.');
     const identity = this.statements.prepare('SELECT record_id AS id FROM source_identity WHERE namespace=? AND external_id=?').get(namespace, id) as { id: string } | undefined;
     return identity ? this.inspect(identity.id) : undefined;
+  }
+  retainWebDocument(taskId: string, document: SourceDocument, asset: WebOriginal) {
+    return retainWebDocument(this.db, this, taskId, document, asset);
   }
   capture(request: SourceCapture, options: { passiveNewImport?: boolean } = {}) {
     const source = request.source;

@@ -23,6 +23,19 @@ function request(sources: unknown[]) {
 }
 const receipt = (value: { messages: ChatMessage[] }) => JSON.parse(String(value.messages.find(message => message.tool_call_id === 'sources')!.content));
 
+test('hosted article previews keep publisher failure separate from reader success and freshness', () => {
+  const retrieval={provider:'jina-reader',transportUrl:'https://r.jina.ai/https://publisher.org/article',transportStatus:200,directStatus:403,
+    upstreamStatus:null,freshness:'unverified',format:'hosted-markdown',qualification:'The hosted copy does not establish live publisher state.'};
+  const hosted={...source(1),status:403,retrieval,qualification:retrieval.qualification};
+  for(const maximum of [1800,4000,12000]) {
+    const projected=previewSourceBatch({sources:[hosted]},maximum)!;
+    assert.ok(Buffer.byteLength(JSON.stringify(projected))<=maximum);
+    assert.equal(projected.sources.length,1);
+    assert.deepEqual(projected.sources[0]!.retrieval,retrieval);
+    assert.equal(projected.sources[0]!.status,403);assert.equal(projected.sources[0]!.qualification,retrieval.qualification);
+  }
+});
+
 test('a fresh oversized batch keeps every ordinary source identity and useful excerpts instead of an empty receipt', () => {
   const sources = Array.from({ length: 6 }, (_, index) => source(index)), input = request(sources), original = JSON.stringify(input);
   const result = receipt(projectTaskHistory(input));
