@@ -5,7 +5,7 @@ import { canonical, digest } from '../../../../packages/plugins/src/identity.ts'
 import { validateManifest } from '../../../../packages/plugins/src/manifest.ts';
 import { encodeArchive } from '../../../../packages/plugins/src/archive.ts';
 
-const source = dirname(fileURLToPath(import.meta.url)), output = resolve(source, '../../../../artifacts/plugin-examples/counter');
+const source = dirname(fileURLToPath(import.meta.url)), output = process.argv[2] ? resolve(process.argv[2]) : resolve(source, '../../../../artifacts/plugin-examples/counter');
 await mkdir(output, { recursive: true });
 const files = new Map();
 for (const path of ['server.mjs', 'view.html']) { const bytes = await readFile(join(source, path)); files.set(path, bytes); await copyFile(join(source, path), join(output, path)); }

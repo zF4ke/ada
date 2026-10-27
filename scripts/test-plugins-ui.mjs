@@ -10,6 +10,8 @@ import { productPreviewFixture } from './product-preview-fixture.mjs';
 import { pluginPreviewFixture } from './plugin-preview-fixture.mjs';
 import { requireDesktopEntry, mainDesktopPage } from './desktop-preflight.mjs';
 import { backgroundDesktop } from './background-desktop.mjs';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 
 await requireDesktopEntry();
 const directory = await mkdtemp(join(tmpdir(), 'Ada plugins UI ')), fixture = productPreviewFixture();
@@ -23,7 +25,9 @@ const plugins = await pluginPreviewFixture({ instanceId, acceptInstall: true, ca
   }
   return counter;
 } });
-const example = await plugins.include(resolve('artifacts/plugin-examples/counter'));
+const counterDirectory = join(directory, 'counter');
+await promisify(execFile)(process.execPath, ['docs/examples/plugins/counter/build.mjs', counterDirectory], { windowsHide: true });
+const example = await plugins.include(counterDirectory);
 const handbook = join(directory, 'handbook'), handbookText = Buffer.from('<h1>Read-only handbook</h1><p>A data-only plugin view.</p>'); await mkdir(handbook);
 await writeFile(join(handbook, 'view.html'), handbookText);
 await writeFile(join(handbook, 'ada-plugin.json'), JSON.stringify({ ...example.manifest, id: 'example.handbook', name: 'Read-only handbook', description: 'A data-only view without executable entries.', entries: {}, grants: [], state: [], dependencies: {}, files: [{ path: 'view.html', bytes: handbookText.length, sha256: createHash('sha256').update(handbookText).digest('hex') }], contributes: { views: [{ id: 'handbook', title: 'Read-only handbook', kind: 'sandbox', slot: 'settings', path: 'view.html', actions: [] }] } }));

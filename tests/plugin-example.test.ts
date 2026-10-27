@@ -10,10 +10,10 @@ import { startServer } from '../apps/server/src/http.ts';
 import type { PluginBinding, PluginExecution, PluginLibraryState, PluginRef, PluginSelection, PluginSubmission } from '../packages/protocol/src/plugins.ts';
 
 test('the documented counter SDK package installs through HTTP, executes in an owned worker and preserves state across disable and restart', { skip: process.platform !== 'win32', timeout: 60000 }, async () => {
-  const built = await promisify(execFile)(process.execPath, [resolve('docs/examples/plugins/counter/build.mjs')], { cwd: process.cwd(), windowsHide: true, timeout: 15000, maxBuffer: 16000 });
-  const example = JSON.parse(built.stdout) as { path: string; reference: PluginRef };
   const directory = await mkdtemp(join(tmpdir(), 'Ada counter SDK example ')); let server: Awaited<ReturnType<typeof startServer>> | undefined;
   try {
+    const built = await promisify(execFile)(process.execPath, [resolve('docs/examples/plugins/counter/build.mjs'), join(directory, 'counter')], { cwd: process.cwd(), windowsHide: true, timeout: 15000, maxBuffer: 16000 });
+    const example = JSON.parse(built.stdout) as { path: string; reference: PluginRef };
     server = await startServer(directory, { suspended: true, probe: true, devices: false }); await server.resumeRuntime();
     const headers = () => ({ Authorization: `Bearer ${server!.connection.token}`, 'Content-Type': 'application/json', 'X-Ada-Plugin-Host': server!.connection.instanceId });
     const endpoint = () => `http://127.0.0.1:${server!.connection.port}/v1/plugins`;
