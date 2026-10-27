@@ -1516,6 +1516,135 @@ test('mixed context batches answer every proposal and execute none, regardless o
   }
 });
 
+test('eight independent knowledge inspections return exact source and derived passages in one actor turn', async () => {
+  let calls = 0, reads: Proposal[] = [], sourceText = '', derivedText = '';
+  const f = await fixture(async request => {
+    if (++calls === 1) return response(request, reads);
+    const results = new Map(request.messages.filter(message => message.role === 'tool').map(message => [message.tool_call_id, JSON.parse(String(message.content))]));
+    assert.deepEqual([...results.keys()], reads.map(read => read.id));
+    assert.equal(results.get(reads[0]!.id).passages[0].text, sourceText.slice(0, 12));
+    assert.equal(results.get(reads[1]!.id).passages[0].text, sourceText.slice(12, 24));
+    assert.equal(results.get(reads[2]!.id).passages[0].text, derivedText.slice(0, 10));
+    assert.equal(results.get(reads[3]!.id).passages[0].text, derivedText.slice(10, 20));
+    assert.equal(results.get(reads[2]!.id).content.mode, 'inference');
+    assert.equal(results.get(reads[2]!.id).content.uncertainty, 'tentative');
+    assert.equal(results.get(reads[2]!.id).content.scope.description, 'Synthetic parser output.');
+    assert.equal(results.get(reads[4]!.id).unavailable, true);
+    assert.equal(results.get(reads[5]!.id).passages[0].text, sourceText.slice(24, 36));
+    assert.match(results.get(reads[6]!.id).error, /range|offset|invalid/i);
+    assert.equal(results.get(reads[7]!.id).passages[0].text, derivedText.slice(20, 30));
+    return waitingResponse(request);
+  });
+  try {
+    sourceText = 'Original synthetic text for exact independent passage reads.';
+    derivedText = 'Derived synthetic text retains parser qualifications and provenance.';
+    const source = await f.persistence.knowledge('capture', { id: randomUUID(), causeId: randomUUID(), source: { kind: 'source', origin: 'import', text: sourceText } });
+    const derived = (await f.persistence.knowledge('commit', { id: randomUUID(), causeId: randomUUID(), changes: [{
+      recordId: randomUUID(), revisionId: randomUUID(), baseRevisionId: null,
+      content: { kind: 'statement', mode: 'inference', text: derivedText, uncertainty: 'tentative', scope: { mode: 'contextual', basis: 'inferred', description: 'Synthetic parser output.', entities: [source.recordId] } },
+      links: [{ role: 'derived_from', recordId: source.recordId, revisionId: source.revisionId }],
+    }] }))[0]!;
+    const inspect = (record: { recordId: string; revisionId: string }, start: number, end: number) => proposal('inspect_knowledge', { recordId: record.recordId, revisionId: record.revisionId, start, end });
+    reads = [inspect(source, 0, 12), inspect(source, 12, 24), inspect(derived, 0, 10), inspect(derived, 10, 20),
+      proposal('inspect_knowledge', { recordId: randomUUID() }), inspect(source, 24, 36), inspect(derived, 20, 5), inspect(derived, 20, 30)];
+    const command = start('Read independent synthetic passages.'); await f.work.command(command);
+    await until(async () => (await f.persistence.work('task', command.taskId))?.status === 'waiting');
+    assert.equal(calls, 2); assert.deepEqual(f.faults, []);
+    assert.equal((await f.persistence.work('attempts', command.taskId)).filter(attempt => attempt.adapter === 'model').length, 2);
+    assert.ok((await f.persistence.deletionPlan([source.recordId])).taskIds.includes(command.taskId), 'Every inspected original and derived reference remains in the erasure closure.');
+  } finally { await f.close(); }
+});
+
+test('oversized inspection batches and batches with a context-changing search perform no reads', async () => {
+  for (const mixed of [false, true]) {
+    let calls = 0, inspections = 0;
+    const batch = Array.from({ length: mixed ? 2 : 9 }, () => proposal('inspect_knowledge', { recordId: randomUUID() }));
+    if (mixed) batch.push(proposal('search_knowledge', { query: 'Unrelated context change.', directIds: [] }));
+    const f = await fixture(async request => {
+      if (++calls === 1) return response(request, batch);
+      const results = request.messages.filter(message => message.role === 'tool');
+      assert.deepEqual(results.map(message => message.tool_call_id), batch.map(item => item.id));
+      assert.ok(results.every(message => String(message.content).includes('entire batch was rejected')));
+      return waitingResponse(request);
+    });
+    const original = f.persistence.knowledge.bind(f.persistence);
+    f.persistence.knowledge = (async (...args: unknown[]) => {
+      if (args[0] === 'inspectPassage') inspections++;
+      return Reflect.apply(original, undefined, args);
+    }) as typeof f.persistence.knowledge;
+    try {
+      const command = start('Reject an invalid inspection batch.'); await f.work.command(command);
+      await until(async () => (await f.persistence.work('task', command.taskId))?.status === 'waiting');
+      assert.equal(calls, 2); assert.equal(inspections, 0); assert.deepEqual(f.faults, []);
+    } finally { await f.close(); }
+  }
+});
+
+test('stopping between knowledge reads prevents later reads and exposure of the in-flight result', async () => {
+  let calls = 0, inspections = 0, exposed = 0;
+  const command = start('Stop an independent inspection batch.');
+  const f = await fixture(async request => {
+    calls++;
+    return response(request, [proposal('inspect_knowledge', { recordId: randomUUID() }), proposal('inspect_knowledge', { recordId: randomUUID() })]);
+  });
+  const originalKnowledge = f.persistence.knowledge.bind(f.persistence), originalContext = f.persistence.context.bind(f.persistence);
+  f.persistence.knowledge = (async (...args: unknown[]) => {
+    const value = await Reflect.apply(originalKnowledge, undefined, args);
+    if (args[0] === 'inspectPassage' && ++inspections === 1) {
+      const task = (await f.persistence.work('task', command.taskId))!;
+      await f.work.command({ kind: 'stop', commandId: randomUUID(), taskId: task.id, revision: task.revision });
+    }
+    return value;
+  }) as typeof f.persistence.knowledge;
+  f.persistence.context = (async (...args: unknown[]) => {
+    if (args[0] === 'expose' && Object.keys(args[2] as object).length) exposed++;
+    return Reflect.apply(originalContext, undefined, args);
+  }) as typeof f.persistence.context;
+  try {
+    await f.work.command(command);
+    await until(async () => (await f.persistence.work('task', command.taskId))?.status === 'stopped');
+    await f.work.close();
+    assert.equal(calls, 1); assert.equal(inspections, 1); assert.equal(exposed, 0); assert.deepEqual(f.faults, []);
+  } finally { await f.close(); }
+});
+
+test('a stale inspection batch clears its pending offer and answers unread proposals without continuing', async () => {
+  let calls = 0, proposed = false, rejected = false, inspections = 0, cleared = false;
+  const batch = [proposal('inspect_knowledge', { recordId: randomUUID() }), proposal('inspect_knowledge', { recordId: randomUUID() })];
+  const f = await fixture(async request => {
+    if (++calls === 1) { proposed = true; return response(request, batch); }
+    const results = request.messages.filter(message => message.role === 'tool');
+    assert.deepEqual(results.map(message => message.tool_call_id), batch.map(item => item.id));
+    assert.match(String(results[0]!.content), /Knowledge lookup failed|context_stale/);
+    assert.match(String(results[1]!.content), /not read/);
+    return waitingResponse(request);
+  });
+  const originalContext = f.persistence.context.bind(f.persistence), originalWork = f.persistence.work.bind(f.persistence), originalKnowledge = f.persistence.knowledge.bind(f.persistence);
+  f.persistence.context = (async (...args: unknown[]) => {
+    if (proposed && !rejected && args[0] === 'expose') { rejected = true; throw new Error('context_stale'); }
+    return Reflect.apply(originalContext, undefined, args);
+  }) as typeof f.persistence.context;
+  f.persistence.knowledge = (async (...args: unknown[]) => {
+    if (args[0] === 'inspectPassage') inspections++;
+    return Reflect.apply(originalKnowledge, undefined, args);
+  }) as typeof f.persistence.knowledge;
+  f.persistence.work = (async (...args: unknown[]) => {
+    if (rejected && !cleared && args[0] === 'advance') {
+      const next = args[3] as { messages?: ChatMessage[]; offerId?: string };
+      if (next.messages?.filter(message => message.role === 'tool').length === 2) { assert.equal(next.offerId, undefined); cleared = true; }
+    }
+    return Reflect.apply(originalWork, undefined, args);
+  }) as typeof f.persistence.work;
+  try {
+    const command = start('Refresh the inspection context.'); await f.work.command(command);
+    await until(async () => (await f.persistence.work('task', command.taskId))?.status === 'waiting').catch(async error => {
+      const task = await f.persistence.work('task', command.taskId);
+      throw new Error(`${error.message}: ${JSON.stringify({ calls, inspections, cleared, rejected, task, faults: f.faults.map(String) })}`);
+    });
+    assert.equal(calls, 2); assert.equal(inspections, 0); assert.equal(cleared, true); assert.deepEqual(f.faults, []);
+  } finally { await f.close(); }
+});
+
 test('resuming a tools stage retains recorded effects while refreshing unexecuted proposals', async () => {
   let observed: ChatMessage[] = [];
   let offeredTools: ToolSchema[] = [];

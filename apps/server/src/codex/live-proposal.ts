@@ -41,7 +41,7 @@ export class LiveCodexProposals {
       return current ? current.content !== previous.content || previous.reply !== undefined && current.reply !== previous.reply : !appending;
     });
     if (live?.inUse) throw new ModelError('codex_session_busy', 'This task already has active Codex inference.');
-    if (live && (live.key !== key || changedSources || changedImages || !live.turn.pending.size || [...live.turn.pending.values()].some(call => nativeObservedResult(request.messages, call.proposal) === undefined))) {
+    if (live && (live.key !== key || changedSources || changedImages || !live.turn.pending.size || live.turn.publishedPending.some(call => nativeObservedResult(request.messages, call.proposal) === undefined))) {
       await this.release(id); live = undefined;
     }
     let bootstrapping: NativeCodexTurn | undefined;
@@ -83,7 +83,7 @@ export class LiveCodexProposals {
             try { selectedSkillGuidance ??= JSON.parse(message.content).selectedSkillGuidance; } catch {}
           }
           current.compactionSequence = current.turn.session.observation().compactionSequence;
-          for (const [index, call] of [...current.turn.pending.values()].entries()) {
+          for (const [index, call] of current.turn.publishedPending.entries()) {
             const value = nativeObservedResult(request.messages, call.proposal);
             let clock: unknown;
             const context = request.messages.at(-1);

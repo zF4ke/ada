@@ -48,6 +48,89 @@ if(m.method==='turn/interrupt') {reply(m,{}); send({method:'turn/completed',para
 }
 async function collect(events: AsyncGenerator<ModelStreamEvent>) { const output: ModelStreamEvent[] = []; for await (const event of events) output.push(event); return output; }
 
+async function splitCallFixture() {
+  const directory = await mkdtemp(join(tmpdir(), 'Ada split native calls ')), file = join(directory, 'server.cjs'), log = join(directory, 'trace.jsonl');
+  await writeFile(file, `const readline=require('node:readline'),fs=require('node:fs'),thread='split-'+process.pid;
+const send=m=>process.stdout.write(JSON.stringify(m)+'\\n'),reply=(m,result)=>send({id:m.id,result});
+const call=(id,name)=>({id,method:'item/tool/call',params:{threadId:thread,turnId:'turn',callId:name,namespace:'ada',tool:name==='finish'?'finish_task':'read_file',arguments:{}}});
+let first=false,second=false;
+readline.createInterface({input:process.stdin}).on('line',line=>{const m=JSON.parse(line);
+fs.appendFileSync(${JSON.stringify(log)},JSON.stringify({thread,method:m.method??null,id:m.id,...(m.result?.contentItems?{result:JSON.parse(m.result.contentItems[0].text)}:{})})+'\\n');
+if(m.method==='initialize')reply(m,{});
+if(m.method==='account/read')reply(m,{account:{type:'chatgpt'}});
+if(m.method==='model/list')reply(m,{data:[{id:'gpt-6-astra'}]});
+if(m.method==='account/rateLimits/read')reply(m,{rateLimits:{},ordinaryUsageAllowed:true});
+if(m.method==='config/read')reply(m,{config:{}});
+if(m.method==='thread/start')reply(m,{thread:{id:thread,ephemeral:true,path:null},model:'gpt-6-astra',modelProvider:'openai'});
+if(m.method==='turn/start'){reply(m,{turn:{id:'turn'}});send({method:'turn/started',params:{threadId:thread,turn:{id:'turn'}}});
+first=JSON.parse(m.params.input[0].text).messages.some(message=>message.role==='tool'&&message.tool_call_id==='first');send(call(first?72:71,first?'second':'first'));}
+if(m.method==='fixture/late'){const frame=JSON.stringify(call(72,'second'))+'\\n',half=Math.floor(frame.length/2);process.stdout.write(frame.slice(0,half));queueMicrotask(()=>{process.stdout.write(frame.slice(half));reply(m,{});});}
+if(m.id===71&&m.result){first=true;}
+if(m.id===72&&m.result){second=true;}
+if(first&&second&&[71,72].includes(m.id))send(call(73,'finish'));
+if(m.id===73&&m.result)send({method:'turn/completed',params:{threadId:thread,turn:{id:'turn',status:'completed'}}});
+if(m.method==='turn/interrupt'){reply(m,{});send({method:'turn/completed',params:{threadId:thread,turn:{id:'turn',status:'interrupted'}}});}
+});process.stdin.on('end',()=>process.exit(0));`);
+  const clients: CodexClient[] = [];
+  const adapter = new CodexProposals(directory, async () => {
+    const client = new CodexClient({ executable: process.execPath, arguments: [file], cwd: directory }); clients.push(client); await client.initialize(); return client;
+  });
+  return { adapter, clients, async trace() { return (await readFile(log, 'utf8')).trim().split('\n').map(line => JSON.parse(line) as { thread: string; method: string | null; id: string | number; result?: unknown }); }, async close() {
+    await adapter.close(); await Promise.all(clients.map(client => client.close()));
+    assert.equal(dirname(resolve(directory)), resolve(tmpdir())); await rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  } };
+}
+
+const splitReceipt = (id: string, value: unknown): ChatMessage[] => [
+  { role: 'assistant', content: null, tool_calls: [{ id, type: 'function', function: { name: id === 'finish' ? 'finish_task' : 'read_file', arguments: '{}' } }] },
+  { role: 'tool', tool_call_id: id, content: JSON.stringify(value) },
+];
+
+test('split native tool arrivals preserve one provider and wait for each published exact receipt', { timeout: 5000 }, async () => {
+  const f = await splitCallFixture(), signal = new AbortController().signal;
+  const request = { sessionId: 'split-task', model: 'gpt-6-astra', messages: [{ role: 'user' as const, content: 'Read two independent originals, then finish.' }], tools, toolChoice: 'required' as const };
+  const firstValue = { operationId: 'observed-first', outcome: 'succeeded', result: { text: 'first original' } }, secondValue = { operationId: 'observed-second', outcome: 'succeeded', result: { text: 'second original' } };
+  try {
+    const first = await collect(f.adapter.chat(request, signal));
+    assert.deepEqual(first.find(event => event.kind === 'result')?.tools.map(tool => tool.id), ['first']);
+    await f.clients[0]!.request('fixture/late');
+    assert.equal((await f.trace()).some(item => item.id === 71 || item.id === 72), false, 'Neither queued proposal receives a synthetic execution receipt.');
+    const messages = [...request.messages, ...splitReceipt('first', firstValue)];
+    const continuation = f.adapter.chat({ ...request, messages }, signal), identity = await continuation.next();
+    assert.deepEqual(identity.value, first.find(event => event.kind === 'identity'), 'An unpublished late call must not invalidate a compatible native cache.');
+    await assert.rejects(collect(f.adapter.chat({ ...request, messages }, signal)), /already has active Codex inference/);
+    const second = await collect(continuation);
+    assert.deepEqual(second.find(event => event.kind === 'result')?.tools.map(tool => tool.id), ['second']);
+    assert.equal(f.clients.length, 1); assert.equal((await f.trace()).some(item => item.id === 72), false, 'The late call is published before Ada can supply its result.');
+    const third = await collect(f.adapter.chat({ ...request, messages: [...messages, ...splitReceipt('second', secondValue)] }, signal));
+    assert.deepEqual(third.find(event => event.kind === 'result')?.tools.map(tool => tool.id), ['finish']);
+    const receipts = (await f.trace()).filter(item => [71, 72].includes(Number(item.id)));
+    assert.deepEqual(receipts.map(item => item.result), [firstValue, secondValue]);
+    assert.equal((await f.trace()).filter(item => item.method === 'turn/start').length, 1, 'Draining queued proposals does not launch inference again.');
+  } finally { await f.close(); }
+});
+
+test('queued unpublished native calls still close for key changes, removed evidence, invalid receipts and explicit release', { timeout: 15000 }, async t => {
+  for (const change of ['key', 'source', 'image', 'receipt', 'release'] as const) await t.test(change, async () => {
+    const f = await splitCallFixture(), signal = new AbortController().signal;
+    const anchor: ChatMessage = { role: 'user', content: JSON.stringify({ conversationSession: 'main' }) };
+    const source: ChatMessage = { role: 'user', content: JSON.stringify({ currentSource: { commandId: 'source', content: 'Retained original.' } }) };
+    const image: ChatMessage = { role: 'user', content: [{ type: 'image_url', image_url: { url: 'data:image/png;base64,cGl4ZWxz' } }] };
+    const request = { sessionId: 'split-controls', model: 'gpt-6-astra', messages: [anchor, source, image], tools, toolChoice: 'required' as const };
+    try {
+      const first = await collect(f.adapter.chat(request, signal)); await f.clients[0]!.request('fixture/late');
+      const receipt = splitReceipt('first', { operationId: 'observed-first', outcome: 'succeeded', result: { text: 'first original' } });
+      if (change === 'receipt') receipt[0]!.tool_calls![0]!.function.arguments = '{"changed":true}';
+      if (change === 'release') await f.adapter.release(request.sessionId);
+      const messages = [...request.messages.filter(message => change !== 'source' || message !== source).filter(message => change !== 'image' || message !== image), ...receipt];
+      const next = await collect(f.adapter.chat({ ...request, ...(change === 'key' ? { effort: 'low' as const } : {}), messages }, signal));
+      assert.notEqual(next.find(event => event.kind === 'identity')?.id, first.find(event => event.kind === 'identity')?.id);
+      assert.equal(f.clients.length, 2);
+      assert.ok((await f.trace()).some(item => item.method === 'turn/interrupt'), 'The invalidated turn closes even with an unpublished proposal queued.');
+    } finally { await f.close(); }
+  });
+});
+
 test('conversation appends new owner context to the native thread and rebuilds when a retained source disappears', { timeout: 5000 }, async () => {
   const f = await fixture(), signal = new AbortController().signal;
   const anchor: ChatMessage = { role: 'user', content: JSON.stringify({ conversationSession: 'main' }) };

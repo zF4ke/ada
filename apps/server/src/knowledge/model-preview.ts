@@ -27,12 +27,12 @@ function preview(text: string, limit: number) {
   return text.slice(0, end);
 }
 
-function project(value: unknown, textLimit: number, entryLimit: number): unknown {
+function project(value: unknown, textLimit: number, entryLimit: number, preserveQualifications = false): unknown {
   if (!value || typeof value !== 'object') return value;
-  if (Array.isArray(value)) return value.map(item => project(item, textLimit, entryLimit));
+  if (Array.isArray(value)) return value.map(item => project(item, textLimit, entryLimit, preserveQualifications));
   let original = value as Record<string, unknown>;
   if (original.scope && Array.isArray(original.facets) && Array.isArray(original.evidence) && Array.isArray(original.gaps) && original.budget && original.spent && original.stopReason && original.checkedAt) {
-    return project(recallForModel(original as RecallReceipt), textLimit, entryLimit);
+    return project(recallForModel(original as RecallReceipt), textLimit, entryLimit, preserveQualifications);
   }
   const content = original.content as Record<string, unknown> | undefined;
   if (original.recordPreview !== true && (original.kind === 'source' || original.kind === 'statement') && typeof original.recordId === 'string' && typeof original.revisionId === 'string' && typeof content?.text === 'string' && content.text.length > textLimit) {
@@ -46,16 +46,17 @@ function project(value: unknown, textLimit: number, entryLimit: number): unknown
   const passage = typeof original.recordId === 'string' && typeof original.revisionId === 'string' &&
     typeof original.start === 'number' && typeof original.end === 'number' && typeof original.text === 'string';
   for (const [key, child] of Object.entries(original)) {
-    if (typeof child === 'string' && prose.has(key) && child.length > textLimit) {
+    if (preserveQualifications && ['scope', 'qualification', 'textContext'].includes(key)) result[key] = child;
+    else if (typeof child === 'string' && prose.has(key) && child.length > textLimit) {
       result[key] = preview(child, textLimit);
       result[`${key}Truncated`] = true;
       result.previewTruncated = true;
     } else if (Array.isArray(child) && optionalArrays.has(key) && child.length > entryLimit) {
-      result[key] = child.slice(0, entryLimit).map(item => project(item, textLimit, entryLimit));
+      result[key] = child.slice(0, entryLimit).map(item => project(item, textLimit, entryLimit, preserveQualifications));
       const marker = `${key}Omitted`, previous = original[marker];
       omissions[marker] = child.length - entryLimit + (typeof previous === 'number' && Number.isSafeInteger(previous) && previous >= 0 ? previous : 0);
       result.previewTruncated = true;
-    } else result[key] = project(child, textLimit, entryLimit);
+    } else result[key] = project(child, textLimit, entryLimit, preserveQualifications);
   }
   Object.assign(result, omissions);
   if (passage && result.textTruncated) {
@@ -82,7 +83,7 @@ function project(value: unknown, textLimit: number, entryLimit: number): unknown
 }
 
 /** Canonical results stay retained; models receive inspectable previews. */
-export function boundedModelToolResult(toolName: string, value: unknown, maxBytes: number, options: { preserveEntries?: boolean; softBudget?: boolean } = {}): unknown {
+export function boundedModelToolResult(toolName: string, value: unknown, maxBytes: number, options: { preserveEntries?: boolean; softBudget?: boolean; preserveQualifications?: boolean } = {}): unknown {
   if (!Number.isSafeInteger(maxBytes) || maxBytes < 1) throw new ModelError('invalid_request', 'Invalid model tool result budget.');
   if (bytes(value) <= maxBytes) return value;
   const retrieval = lookup[toolName];
@@ -91,7 +92,7 @@ export function boundedModelToolResult(toolName: string, value: unknown, maxByte
   let minimum: unknown;
   for (const text of previewPolicy.textCharacterLimits) {
     for (const entries of options.preserveEntries ? [Number.POSITIVE_INFINITY] : previewPolicy.entryCountLimits) {
-      const projected = project(value, text, entries);
+      const projected = project(value, text, entries, options.preserveQualifications);
       const result = projected && typeof projected === 'object' && !Array.isArray(projected)
         ? { ...projected, toolResultPreview: true, originalBytes, retrieval }
         : { value: projected, toolResultPreview: true, originalBytes, retrieval };

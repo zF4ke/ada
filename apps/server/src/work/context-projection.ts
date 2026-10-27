@@ -43,12 +43,38 @@ function payload(message: ChatMessage) {
   try { return object(JSON.parse(message.content)); } catch { return undefined; }
 }
 
+function projectInspectionBatch<T extends Request>(request: T, maximumBytes: number): T {
+  const { groups, count } = taskToolGroups(request.messages);
+  const fresh = [...groups].filter(([, group]) => group.index === count - 1);
+  if (fresh.length < 2 || fresh.some(([, group]) => group.name !== 'inspect_knowledge')) return request;
+  const identities = new Set(fresh.map(([id]) => id));
+  const results = request.messages.flatMap((message, index) => {
+    if (message.role !== 'tool' || !identities.has(message.tool_call_id ?? '')) return [];
+    const value = payload(message);
+    return value ? [{ index, value, size: bytes(value) }] : [];
+  });
+  if (results.reduce((total, result) => total + result.size, 0) <= maximumBytes) return request;
+  const messages = [...request.messages];
+  let remaining = maximumBytes;
+  // Small receipts keep their full text. Remaining capacity is shared by longer reads.
+  for (const [position, result] of [...results].sort((left, right) => left.size - right.size).entries()) {
+    const allowance = Math.max(1, Math.floor(remaining / (results.length - position)));
+    const value = boundedModelToolResult('inspect_knowledge', result.value, allowance, { preserveQualifications: true });
+    remaining -= bytes(value);
+    if (value !== result.value) messages[result.index] = { ...messages[result.index]!, content: JSON.stringify(value) };
+  }
+  return { ...request, messages };
+}
+
 /** Keep native call groups and durable evidence exact; project only model-facing results. */
 export function fitTaskContext<T extends Request>(request: T, limits: ModelContextLimits | undefined, fraction = 1, messageRatio?: number,
   preferredInputTokens?: number): T {
   // Recovered pages need continuity across context-only calls. Scale their working
   // set to actual capacity; small or unknown models retain a smaller allowance.
   const recoveredBudget = limits?.contextLength ? Math.floor(conversationInputBytes(limits.contextLength, modelOutputReserve(limits, request.generation?.maxOutputTokens)) / 8) : 16 * 1024;
+  const inspectionBudget = limits?.contextLength ? Math.min(64 * 1024,
+    Math.floor(conversationInputBytes(limits.contextLength, modelOutputReserve(limits, request.generation?.maxOutputTokens)) / 2)) : 32 * 1024;
+  request = projectInspectionBatch(request, inspectionBudget);
   request = projectTaskKnowledge(projectTaskHistory(request, recoveredBudget));
   const recoveringUnknownCapacity = !limits?.contextLength && !preferredInputTokens && fraction < 1;
   if (!limits?.contextLength && !preferredInputTokens && !recoveringUnknownCapacity) return request;

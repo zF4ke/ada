@@ -32,8 +32,8 @@ for (const recover of [true, false]) test(`a rejected conversation read retains 
         assert.match(failure.message, /passage offsets/);
         assert.equal(failure.tool, 'inspect_knowledge');
       }
-      const call = calls === 1 || !recover ? { id: 'read', name: 'inspect_knowledge', arguments: { recordId: record.recordId, revisionId: record.revisionId, start: 0, end: 16000 } }
-        : { id: 'answer', name: 'interpret_input', arguments: { consequences: [{ kind: 'reply', text: 'The source was shorter than the requested range.', span: { start: 0, end: source.content.length, quote: source.content } }] } };
+      const call = calls === 1 || !recover ? { id: 'read', name: 'inspect_knowledge', arguments: { recordId: record.recordId, revisionId: record.revisionId, start: 16000, end: 16001 } }
+        : { id: 'answer', name: 'interpret_input', arguments: { consequences: [{ kind: 'reply', text: 'The requested passage started beyond the end of the source.', span: { start: 0, end: source.content.length, quote: source.content } }] } };
       return { id: request.id, model: request.model, startedAt: new Date().toISOString(), status: 'complete', text: '', tools: [call],
         continuation: { role: 'assistant', content: null, tool_calls: [{ id: call.id, type: 'function', function: { name: call.name, arguments: JSON.stringify(call.arguments) } }] },
         usage: { inputTokens: null, outputTokens: null, cost: 0, accounting: 'observed' } };

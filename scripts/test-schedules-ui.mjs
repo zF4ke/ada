@@ -79,12 +79,33 @@ try {
   assert.equal(await page.locator('.scheduled-reminder').count(), 52, 'Polling preserves the loaded reminder pages');
   assert.equal(await page.getByRole('button', { name: 'More reminders', exact: true }).count(), 0);
   await desktop.evaluate(({ BrowserWindow }) => { const view = BrowserWindow.getAllWindows().find(view => view.webContents.getURL() === 'ada://app/index.html'); view.setSize(520, 500); });
+  const captureState = await page.evaluate(async () => {
+    const before = { width: innerWidth, height: innerHeight, status: document.fonts.status, faces: [...document.fonts].map(font => ({ family: font.family, status: font.status })) };
+    const fontsReady = await Promise.race([document.fonts.ready.then(() => true), new Promise(done => setTimeout(() => done(false), 500))]);
+    return { before, fontsReady, width: innerWidth, height: innerHeight, status: document.fonts.status, readyState: document.readyState, visibility: document.visibilityState };
+  });
+  const nativeCaptureState = await desktop.evaluate(({ BrowserWindow }) => {
+    const view = BrowserWindow.getAllWindows().find(view => view.webContents.getURL() === 'ada://app/index.html');
+    const state = { bounds: view.getBounds(), contentBounds: view.getContentBounds(), visible: view.isVisible(), focused: view.isFocused(), backgroundThrottling: view.webContents.getBackgroundThrottling(), invalidateAvailable: typeof view.webContents.invalidate === 'function' };
+    // Navigation can restore background throttling. Repaint this isolated fixture before native capture.
+    view.setFocusable(false); view.webContents.setBackgroundThrottling(false); view.showInactive(); view.webContents.invalidate(); return state;
+  });
+  const settledCapture = await page.evaluate(() => new Promise((resolvePaint, rejectPaint) => {
+    let previous = '', stable = 0, frames = 0;
+    const timer = setTimeout(() => rejectPaint(new Error('The isolated capture did not receive stable renderer frames.')), 5000);
+    const frame = () => {
+      const size = `${innerWidth}/${innerHeight}`; frames++; stable = size === previous ? stable + 1 : 0; previous = size;
+      if (stable >= 3) { clearTimeout(timer); resolvePaint({ width: innerWidth, height: innerHeight, frames }); } else requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
+  }));
+  await writeFile(join(artifacts, 'compact-capture-diagnostic.json'), JSON.stringify({ renderer: captureState, nativeBeforePaint: nativeCaptureState, settledCapture }, null, 2));
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
-  await page.screenshot({ path: join(artifacts, 'scheduled-work-compact.png') });
+  await page.screenshot({ path: join(artifacts, 'scheduled-work-compact.png'), timeout: 7000 });
   console.log('Native scheduling controls, real HTTP writes, reminder dismissal, recurrence editing and compact layout passed.');
 } catch (error) {
   const page = desktop.windows().find(page => page.url() === 'ada://app/index.html');
-  if (page) { await page.screenshot({ path: join(artifacts, 'scheduled-work-failure.png') }).catch(() => {}); console.log(await page.locator('.scheduled-work').innerHTML().catch(() => 'No schedule section.')); }
+  if (page) { await page.screenshot({ path: join(artifacts, 'scheduled-work-failure.png'), timeout: 3000 }).catch(() => {}); console.log(JSON.stringify(await page.locator('.scheduled-work').evaluate(element => ({ rows: element.querySelectorAll('.schedule-row').length, reminders: element.querySelectorAll('.scheduled-reminder').length, width: element.clientWidth, scrollWidth: element.scrollWidth })).catch(() => ({ missingScheduleSection: true })))); }
   throw error;
 } finally {
   const exited = new Promise(done => { if (desktop.process().exitCode !== null) done(); else desktop.process().once('exit', done); });

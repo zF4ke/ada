@@ -18,6 +18,8 @@ To send a file, Ada supplies a verified workspace path, size and hash. Completed
 
 ## Documents, PDFs, spreadsheets and presentations
 
+Ada can search text within a range of PDF pages and cite exact passages. Scanned pages and layout still need a visual check.
+
 Ada-owned skills use a managed open-source runtime for DOCX, PDF, XLSX and PPTX work. The runtime returns actual package versions and executable paths. Office rendering uses LibreOffice; PDF page rendering uses PDFium.
 
 Ask for both content and verification:

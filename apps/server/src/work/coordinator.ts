@@ -666,10 +666,37 @@ export class WorkCoordinator extends EventEmitter {
   private async toolStep(task: Task, claim: TaskClaim, state: Continuation, signal: AbortSignal) {
     const messages = [...state.messages];
     const pluginCatalog = await this.tools.pluginCatalog(), pluginFamilies = await this.tools.pluginFamilies();
-    if ((state.proposals?.length ?? 0) > 1 && state.proposals!.some(proposal => requiresStandaloneOperation(proposal.name, pluginCatalog.tools))) {
+    const inspections = (state.proposals?.length ?? 0) > 1 && state.proposals!.every(proposal => proposal.name === 'inspect_knowledge');
+    if ((state.proposals?.length ?? 0) > 1 && (!inspections || state.proposals!.length > 8) && state.proposals!.some(proposal => requiresStandaloneOperation(proposal.name, pluginCatalog.tools))) {
       for (const proposal of state.proposals!) messages.push({ role: 'tool', tool_call_id: proposal.id,
-        content: JSON.stringify({ error: 'Use knowledge, image, screen, checkpoint, and coordination tools individually. This entire batch was rejected before dispatch.' }) });
+        content: JSON.stringify({ error: 'Use knowledge, image, screen, checkpoint, and coordination tools individually, except up to eight independent inspect_knowledge reads. This entire batch was rejected before dispatch.' }) });
       await this.advance(claim, 'ready', { version: 1, step: randomUUID(), stage: 'model', messages }); return;
+    }
+    if (inspections) {
+      let offerId = state.offerId;
+      for (const [index, proposal] of state.proposals!.entries()) {
+        signal.throwIfAborted();
+        let value: unknown, stale = false;
+        try {
+          if (Object.hasOwn(proposal.arguments, pluginOperationField)) throw new Error('Tool proposals cannot supply host operation metadata.');
+          await this.persistence.context('expose', claim, {});
+          value = await this.inspectKnowledge(proposal.arguments);
+          signal.throwIfAborted();
+          await this.persistence.context('expose', claim, value);
+        } catch (error) {
+          signal.throwIfAborted();
+          value = { error: persistenceDetail(error, 'Knowledge lookup failed.') };
+          stale = error instanceof Error && ['context_stale', 'conflict'].includes(error.message);
+          if (stale) offerId = undefined;
+        }
+        messages.push({ role: 'tool', tool_call_id: proposal.id, content: JSON.stringify(knowledgeToolResultForModel(proposal.name, value)) });
+        if (stale) {
+          for (const remaining of state.proposals!.slice(index + 1)) messages.push({ role: 'tool', tool_call_id: remaining.id,
+            content: JSON.stringify({ error: 'Knowledge context changed before this lookup. It was not read.' }) });
+          break;
+        }
+      }
+      await this.advance(claim, 'ready', { version: 1, step: randomUUID(), stage: 'model', messages, ...(offerId ? { offerId } : {}) }); return;
     }
     for (const proposal of state.proposals ?? []) {
       signal.throwIfAborted();
@@ -736,14 +763,7 @@ export class WorkCoordinator extends EventEmitter {
           } else if (proposal.name === 'inspect_knowledge_processing') value = await this.persistence.knowledge('processing', proposal.arguments.after as number | undefined);
           else if (proposal.name === 'inspect_task_experience') value = await this.persistence.experience('inspect', proposal.arguments.taskId as string, proposal.arguments.after as number | undefined);
           else if (proposal.name === 'inspect_knowledge_evidence') value = await this.persistence.experience('evidence', proposal.arguments.recordId as string);
-          else if (proposal.arguments.connectionsAfter !== undefined) {
-            if (proposal.arguments.start !== undefined || proposal.arguments.end !== undefined) throw new Error('Inspect connections separately from passage offsets.');
-            value = await this.persistence.knowledge('connections', proposal.arguments.recordId as string, proposal.arguments.revisionId as string | undefined,
-              proposal.arguments.connectionsAfter as number, proposal.arguments.connectionLimit as number | undefined) ?? { unavailable: true };
-          } else {
-            if (proposal.arguments.connectionLimit !== undefined) throw new Error('connectionLimit requires connectionsAfter.');
-            value = await this.persistence.knowledge('inspectPassage', proposal.arguments.recordId as string, proposal.arguments.revisionId as string | undefined, proposal.arguments.start as number | undefined, proposal.arguments.end as number | undefined) ?? { unavailable: true };
-          }
+          else value = await this.inspectKnowledge(proposal.arguments);
           await this.persistence.context('expose', claim, value);
         } catch (error) {
           value = { error: persistenceDetail(error, 'Knowledge lookup failed.') };
@@ -987,6 +1007,16 @@ export class WorkCoordinator extends EventEmitter {
       }
     }
     await this.advance(claim, 'ready', { version: 1, step: randomUUID(), stage: 'model', messages });
+  }
+  private async inspectKnowledge(args: Record<string, unknown>) {
+    if (args.connectionsAfter !== undefined) {
+      if (args.start !== undefined || args.end !== undefined) throw new Error('Inspect connections separately from passage offsets.');
+      return await this.persistence.knowledge('connections', args.recordId as string, args.revisionId as string | undefined,
+        args.connectionsAfter as number, args.connectionLimit as number | undefined) ?? { unavailable: true };
+    }
+    if (args.connectionLimit !== undefined) throw new Error('connectionLimit requires connectionsAfter.');
+    return await this.persistence.knowledge('inspectPassage', args.recordId as string, args.revisionId as string | undefined,
+      args.start as number | undefined, args.end as number | undefined) ?? { unavailable: true };
   }
   private async wakeResources() {
     for (const task of await this.persistence.work('schedulingTasks')) if (task.resources) await this.persistence.work('wake', task.id, task.revision);

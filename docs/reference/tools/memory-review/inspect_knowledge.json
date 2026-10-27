@@ -2,7 +2,7 @@
   "type": "function",
   "function": {
     "name": "inspect_knowledge",
-    "description": "Read an original or derived revision, using exact revisionId for evidence. Sources and derived statement text return UTF-16 passages with nextOffset; use it as start for the next read. start/end read up to 64000 units. Derived text retains its recorded scope, uncertainty and provenance. To discover connected interpretations and evidence, supply connectionsAfter: 0 instead of passage offsets, then page with nextCursor. Connection pages retain exact revision identities. Call alone.",
+    "description": "Read an original or derived revision, using exact revisionId for evidence. Sources and derived statement text return UTF-16 passages with nextOffset; use it as start for the next read. start/end read up to 64000 units. Derived text retains its recorded scope, uncertainty and provenance. To discover connected interpretations and evidence, supply connectionsAfter: 0 instead of passage offsets, then page with nextCursor. Connection pages retain exact revision identities. Up to eight independent inspect_knowledge calls may share a proposal batch. Keep other tools separate.",
     "parameters": {
       "type": "object",
       "additionalProperties": false,

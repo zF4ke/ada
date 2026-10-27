@@ -2,7 +2,7 @@
   "type": "function",
   "function": {
     "name": "extract_document",
-    "description": "Extract searchable text from an exact retained PDF revision, in page ranges. Returns retained interpretation identities and pages needing visual review. Text extraction does not perform OCR or establish visual coverage. Run alone; continue at nextPage until all requested pages are processed.",
+    "description": "Extract text from an exact retained PDF revision, in page ranges. Optional find returns the first exact case-insensitive passage for each phrase within this parsed range, sharing 16000 UTF-16 characters instead of page previews. Matches include retained page identities, qualification prefixes and exact record offsets; missing phrases do not establish whole-document absence. No OCR or visual interpretation. Run alone; continue at nextPage for unread pages.",
     "parameters": {
       "type": "object",
       "properties": {
@@ -22,6 +22,16 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 20
+        },
+        "find": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 6,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
         }
       },
       "required": [

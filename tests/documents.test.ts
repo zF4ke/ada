@@ -21,7 +21,7 @@ function pdf() {
   return Buffer.from(value);
 }
 
-for (const mode of ['complete', 'stop', 'unavailable'] as const) test(`multi-page PDF extraction commits atomically under real authorization: ${mode}`, async () => {
+for (const find of [undefined, ['PRIVATE', 'not in this range']]) for (const mode of ['complete', 'stop', 'unavailable'] as const) test(`multi-page PDF extraction commits atomically under real authorization: ${mode}${find ? ' with find' : ''}`, async () => {
   const directory = await mkdtemp(join(tmpdir(), 'Ada documents ')), persistence = new Persistence(join(directory, 'ada.sqlite')); await persistence.ready;
   const tools = new LocalTools(directory), taskId = randomUUID(), files = tools.workspace(taskId), signal = new AbortController().signal;
   try {
@@ -31,7 +31,8 @@ for (const mode of ['complete', 'stop', 'unavailable'] as const) test(`multi-pag
     await persistence.work('apply', { kind: 'start', taskId, commandId: randomUUID(), goal: 'Extract both PDF pages.', model: 'fixture' });
     const claim = (await persistence.work('claim'))!, offer = await persistence.context('offer', taskId, claim.revision);
     const activation = await persistence.context('accept', taskId, { offerId: offer.id, selections: [...offer.candidates.guidance, ...offer.candidates.candidates].map(item => ({ recordId: item.record.recordId, revisionId: item.record.revisionId, purpose: 'Original document evidence.' })), exclusions: [], reviews: offer.changes.map(item => ({ sequence: item.sequence, disposition: 'irrelevant', reason: 'Initial fixture evidence.' })), gaps: [] });
-    const args = { recordId: asset.recordId, revisionId: asset.revisionId, firstPage: 1, count: 2 }, attemptId = randomUUID();
+    const args = { recordId: asset.recordId, revisionId: asset.revisionId, firstPage: 1, count: 2, ...(find ? { find } : {}) }, attemptId = randomUUID();
+    await tools.prepare(taskId, 'extract_document', args);
     await persistence.work('admit', claim, { id: randomUUID(), effectKey: randomUUID(), adapter: 'extract_document', request: args, resources: [], activationId: activation.id }, attemptId);
     let checks = 0;
     const checked = new Proxy(persistence, { get(target, key) {
@@ -45,8 +46,20 @@ for (const mode of ['complete', 'stop', 'unavailable'] as const) test(`multi-pag
       await persistence.work('markSent', claim, attemptId); return true;
     }, false, { claim, attemptId });
     if (mode === 'complete') {
-      const result = await run, value = result.value as { pages: { text: string; coverage: string }[] };
-      assert.equal(result.outcome, 'succeeded'); assert.equal(value.pages.length, 2); assert.match(value.pages[0]!.text, /Private paper text/); assert.equal(checks, 2);
+      const result = await run, value = result.value as { pages: { page: number; recordId: string; revisionId: string; text: string; textOmitted?: string; coverage: string }[];
+        nextPage: number | null; matches?: { found: boolean; page?: number; recordId?: string; revisionId?: string; text?: string; matchedAt?: number; matchEnd?: number; range?: { start: number; end: number } }[] };
+      assert.equal(result.outcome, 'succeeded'); assert.equal(value.pages.length, 2); assert.equal(checks, 2); assert.equal(value.nextPage, null);
+      if (find) {
+        assert.ok(value.pages.every(page => page.text === '' && page.textOmitted));
+        const match = value.matches![0]!; assert.equal(match.found, true); assert.equal(match.page, 1);
+        assert.equal(match.recordId, value.pages[0]!.recordId); assert.equal(match.revisionId, value.pages[0]!.revisionId);
+        const retained = (await persistence.knowledge('inspect', match.recordId!, match.revisionId!))!;
+        assert.equal(retained.content.kind, 'statement');
+        if (retained.content.kind !== 'statement') throw Error('Expected retained page text');
+        assert.equal(retained.content.text.slice(match.range!.start, match.range!.end), match.text);
+        assert.equal(retained.content.text.slice(match.matchedAt!, match.matchEnd!), 'Private');
+        assert.equal(value.matches![1]!.found, false); assert.equal(value.pages[1]!.coverage, 'needs-visual-review');
+      } else { assert.match(value.pages[0]!.text, /Private paper text/); assert.equal(value.matches, undefined); }
       assert.equal((await persistence.context('currentReference', taskId))!.id, activation.id);
       await persistence.context('assert', taskId, activation.id);
     } else await assert.rejects(run, mode === 'stop' ? /Stopped/ : /no longer available/);
@@ -73,8 +86,17 @@ test('PDF extraction retains page-linked interpretations, flags visual gaps, ded
     assert.ok(record.content.kind === 'statement' && record.content.text.includes('Private paper text'));
     assert.equal(record.links[0]!.recordId, asset.recordId);
     assert.deepEqual(await extract(), first);
+    for (const find of [[], Array(7).fill('phrase'), ['x'.repeat(201)]]) await assert.rejects(tools.prepare(taskId, 'extract_document', { ...args, find }), /does not match/);
+    const focused = (await tools.extractDocument(persistence, { ...args, find: ['PRIVATE'] }, signal, async () => true)).value as {
+      nextPage: number | null; pages: { recordId: string; revisionId: string; text: string; textOmitted: string }[];
+      matches: { found: boolean }[]; findScope: { firstPage: number; lastPage: number }; excerptCharacters: number;
+    };
+    assert.equal(focused.nextPage, 2); assert.equal(focused.pages[0]!.recordId, first.pages[0]!.recordId);
+    assert.equal(focused.pages[0]!.text, ''); assert.ok(focused.pages[0]!.textOmitted); assert.equal(focused.matches[0]!.found, true); assert.ok(focused.excerptCharacters <= 16000);
     const second = await extract({ ...args, firstPage: 2 }); assert.equal(second.nextPage, null);
     assert.equal(second.pages[0]!.coverage, 'needs-visual-review');
+    const outside = (await tools.extractDocument(persistence, { ...args, firstPage: 2, find: ['PRIVATE'] }, signal, async () => true)).value as typeof focused;
+    assert.equal(outside.matches[0]!.found, false); assert.deepEqual(outside.findScope.firstPage, 2); assert.equal(outside.findScope.lastPage, 2); assert.equal(outside.nextPage, null);
     await assert.rejects(extract({ ...args, firstPage: 3 }), /outside this document/);
     const stop = new AbortController(); stop.abort();
     await assert.rejects(tools.extractDocument(persistence, args, stop.signal, async () => true));

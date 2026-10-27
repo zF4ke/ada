@@ -26,7 +26,7 @@ import { hostname } from 'node:os';
 import { BrowserTools, browserTools, browserToolNames } from './browser.ts';
 import { imageTool, imageMediaType } from './images.ts';
 import { retainWorkspaceAsset } from './assets.ts';
-import { extractDocument } from './documents.ts';
+import { extractDocument, type DocumentExtractionRequest } from './documents.ts';
 import { ScreenTools, screenTools, screenToolNames } from './screen.ts';
 import { Checkpoints } from '../checkpoints.ts';
 import { historyTool } from './history.ts';
@@ -101,7 +101,7 @@ export const workTools = [
   ...screenTools,
   imageTool,
   tool('render_document_page', 'Render one retained PDF page as an image linked to its original. Use inspect_image next for scanned text, diagrams or layout with an enabled vision model. Rendering itself performs no model call. Run alone.', { recordId: { type: 'string', minLength: 1 }, revisionId: { type: 'string', minLength: 1 }, firstPage: { type: 'integer', minimum: 1 } }),
-  tool('extract_document', 'Extract searchable text from an exact retained PDF revision, in page ranges. Returns retained interpretation identities and pages needing visual review. Text extraction does not perform OCR or establish visual coverage. Run alone; continue at nextPage until all requested pages are processed.', { recordId: { type: 'string', minLength: 1 }, revisionId: { type: 'string', minLength: 1 }, firstPage: { type: 'integer', minimum: 1 }, count: { type: 'integer', minimum: 1, maximum: 20 } }),
+  tool('extract_document', 'Extract text from an exact retained PDF revision, in page ranges. Optional find returns the first exact case-insensitive passage for each phrase within this parsed range, sharing 16000 UTF-16 characters instead of page previews. Matches include retained page identities, qualification prefixes and exact record offsets; missing phrases do not establish whole-document absence. No OCR or visual interpretation. Run alone; continue at nextPage for unread pages.', { recordId: { type: 'string', minLength: 1 }, revisionId: { type: 'string', minLength: 1 }, firstPage: { type: 'integer', minimum: 1 }, count: { type: 'integer', minimum: 1, maximum: 20 }, find: { type: 'array', minItems: 1, maxItems: 6, items: { type: 'string', minLength: 1, maxLength: 200 } } }, ['recordId', 'revisionId', 'firstPage', 'count']),
   tool('import_image', 'Retain a PNG, JPEG, WebP, or GIF file from this task workspace as original image evidence. Copy an authorized external image here first. Returns exact record and revision identities for inspect_image. Does not run a model.', { path: { type: 'string', minLength: 1 }, purpose: { type: 'string', minLength: 1, maxLength: 4000 } }),
   tool('import_asset', 'Retain an original workspace file such as a PDF, export, audio recording, or attachment with a verified hash. Does not extract text, run OCR or interpret its contents. Copy authorized external files into the task workspace first. Run alone.', { path: { type: 'string', minLength: 1 }, purpose: { type: 'string', minLength: 1, maxLength: 4000 } }),
   tool('import_sources', 'Retain a workspace file as source knowledge without treating its contents as instructions. text preserves one exact document; jsonl accepts one object per line with id, text, optional author and occurredAt. Choose a stable namespace for the source collection. Streams batches without extra model calls. New raw imports are searchable and queued for digestion without interrupting other work. Repeating an unchanged file resumes interrupted progress; changed external IDs create source revisions requiring review. Run alone. Inspect relevant retained evidence when needed.', { path: { type: 'string', minLength: 1 }, namespace: { type: 'string', minLength: 1, maxLength: 256 }, format: { enum: ['text', 'jsonl'] } }),
@@ -305,7 +305,7 @@ export class LocalTools {
     }
   }
   async extractDocument(persistence: Persistence, args: Record<string, unknown>, signal: AbortSignal, authorize: () => Promise<boolean>, render = false, admission?: { claim: TaskClaim; attemptId: string }) {
-    return extractDocument(persistence, this.directory, { count: 1, ...args } as { recordId: string; revisionId: string; firstPage: number; count: number }, signal, authorize, render,
+    return extractDocument(persistence, this.directory, { count: 1, ...args } as DocumentExtractionRequest, signal, authorize, render,
       admission && !render ? extracted => persistence.context('retainDocumentExtraction', admission.claim, admission.attemptId, extracted) : undefined);
   }
   async toolkit(persistence: Persistence, claim: TaskClaim, attemptId: string, name: string, args: Record<string, unknown>, signal: AbortSignal) {
