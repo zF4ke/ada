@@ -21,7 +21,7 @@ Setup can rebuild retained packages on incoming source before installation. Fail
 An incompatible older plugin cannot overwrite newer saved state. Ada refuses that code switch and keeps the retained state for a compatible version.
 
 \manualpage{Use Google Calendar and Tasks}{Check each service and choose its access.}
-Open \textbf{Settings > Plugins > Google Calendar and Tasks > Settings}. Configure your Desktop app OAuth client. In \textbf{Edit Google configuration}, use \textbf{Enable Calendar API} and \textbf{Enable Tasks API} to open the matching Google Cloud pages. Choose Enable there, return to Ada and sign in.
+Open \textbf{Settings > Plugins > Google Calendar and Tasks > Settings}. Choose \textbf{Set up Google connection}, or \textbf{Google setup guide} for an existing client. Follow its numbered steps in one Google Cloud project: enable both APIs, publish the Google Auth audience as \textbf{In production}, and create a \textbf{Desktop app} OAuth client. Save its credentials, sign in and check access. Existing clients need no new credentials to leave Testing. Reconnect once afterward to replace the old grant; Testing grants expire after seven days.
 \begin{choices}
 Signed in, access not checked & Ada has a saved authorization. It has not verified a calendar read in this server session.\\
 Connected & Each service shows its read access and whether changes are allowed.\\

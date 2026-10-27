@@ -4,7 +4,11 @@ Use a portable MCP server when Ada needs another service's tools. Use **Apps > O
 
 ## Check Google Calendar access
 
-Open **Settings > Plugins > Google Calendar and Tasks > Settings**. Configure your Desktop app OAuth client in Ada. **Edit Google configuration** includes **Enable Calendar API** and **Enable Tasks API** buttons. Each opens Google Cloud for that client's project when its project number is available. Choose Enable there, return to Ada and sign in. **Check access** tests both services with read-only requests.
+Open **Settings > Plugins > Google Calendar and Tasks > Settings**. Choose **Set up Google connection**, or **Google setup guide** if a client is already configured. The numbered guide links to the project, both APIs, publishing status and Desktop app client creation. Keep the same Google Cloud project selected throughout.
+
+In **Google Auth Platform > Audience**, choose **Publish app** and confirm **In production**. Testing grants expire after seven days. Publishing removes that testing limit; reconnect once afterward because it does not repair an expired token. Personal-use clients can remain unverified, with Google's unverified-app warning. [Publishing status](https://support.google.com/cloud/answer/15549945), [personal-use verification exception](https://support.google.com/cloud/answer/13464323).
+
+Enable both **Calendar API** and **Tasks API** in the project. Create a **Desktop app** OAuth client and save its client ID and secret in Ada. Existing clients need no new credentials merely to leave Testing. Return to the connection page, sign in and choose **Check access**, which tests both services with read-only requests.
 
 **Signed in, access not checked** means Ada has a saved authorization. Calendar events and Google Tasks have separate access results. A disabled API needs enabling in Google Cloud; reconnecting alone cannot enable it. After enabling it, allow Google to apply the change and choose **Check access** again. Missing read-only permissions require reconnection. Rate-limit errors need time before retrying.
 
