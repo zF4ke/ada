@@ -73,6 +73,7 @@ test('exact names load their current native schemas without authorizing other to
 });
 
 test('authority-ineligible families remain unavailable even with saved discovered names', () => {
+  assert.equal(memoryReviewAdapters.has('extract_document'), false); assert.equal(memoryReviewAdapters.has('find_document'), false);
   const review = complete.filter(tool => memoryReviewAdapters.has(tool.function.name));
   assert.equal(taskToolCatalog(review, ['browser_open', 'delegate_task']), review);
   assert.throws(() => resolveToolDiscovery({ families: ['browser'] }, review), /unavailable/);

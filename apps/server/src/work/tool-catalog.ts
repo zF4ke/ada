@@ -18,7 +18,7 @@ const families = [
   { id: 'browser', description: 'Open and inspect web pages, interact with sites and transfer browser files.', names: browserToolNames },
   { id: 'screen', description: 'Find desktop apps, inspect guarded screen observations, or use a qualified native background workspace while the owner uses the PC.', names: new Set([...screenToolNames, 'find_application', 'launch_application', 'inspect_image', 'background_workspace']) },
   { id: 'imports', description: 'Retain original files, images and structured or saved external conversations.', names: new Set(['import_image', 'import_asset', 'import_sources', 'import_external_thread']) },
-  { id: 'documents', description: 'Extract documents, render PDF pages, inspect images and connect artifact builder runtimes.', names: new Set(['extract_document', 'render_document_page', 'inspect_image', 'load_workspace_dependencies']) },
+  { id: 'documents', description: 'Find PDF text, extract documents, render pages, inspect images and connect artifact builder runtimes.', names: new Set(['extract_document', 'find_document', 'render_document_page', 'inspect_image', 'load_workspace_dependencies']) },
   { id: 'toolkit', description: 'Build and use personal programs, or launch a registered independent project.', names: new Set([...toolkitToolNames, 'launch_external_project']) },
   { id: 'self-change', description: 'Inspect Ada\'s change contract, prepare and verify source changes, checkpoints and runtime adoption.', names: new Set([...selfChangeToolNames, 'create_checkpoint']) },
   { id: 'delegation', description: 'Create child tasks, coordinate related work and verify their artifacts.', names: delegationToolNames },

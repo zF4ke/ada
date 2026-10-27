@@ -13,7 +13,8 @@ import type { TaskClaim } from '../../../../packages/protocol/src/work.ts';
 import { prepareKnowledgeRevision } from './content.ts';
 import { consolidateKnowledge, validateConsolidation } from './consolidation.ts';
 import { sourcePassages } from './passages.ts';
-import { documentIdentity, documentPageChanges, type DocumentTextExtraction } from './document-pages.ts';
+import { documentIdentity, documentPageChanges, findDocumentPageChanges, type DocumentTextExtraction } from './document-pages.ts';
+import { documentFindRange } from './document-find.ts';
 import { isDeepStrictEqual } from 'node:util';
 
 const text = { type: 'string', minLength: 1, maxLength: 64_000 };
@@ -101,10 +102,14 @@ export class KnowledgeContext {
   retainDocumentExtraction(claim: TaskClaim, attemptId: string, extracted: DocumentTextExtraction) {
     return this.db.transaction(() => {
       const attempt = this.work.attempt(attemptId);
-      if (!attempt || attempt.taskId !== claim.taskId || attempt.adapter !== 'extract_document' || attempt.outcome !== 'pending') return conflict('Unknown active document extraction.');
-      const request = attempt.request as { recordId?: unknown; revisionId?: unknown; firstPage?: unknown; count?: unknown };
-      const first = request.firstPage, count = request.count;
-      if (typeof request.recordId !== 'string' || typeof request.revisionId !== 'string' || typeof first !== 'number' || typeof count !== 'number' || !Number.isSafeInteger(first) || first < 1 || !Number.isSafeInteger(count) || count < 1 || count > 20 ||
+      if (!attempt || attempt.taskId !== claim.taskId || !['extract_document', 'find_document'].includes(attempt.adapter) || attempt.outcome !== 'pending') return conflict('Unknown active document extraction.');
+      const request = attempt.request as { recordId?: unknown; revisionId?: unknown; firstPage?: unknown; count?: unknown; queries?: unknown; maxPages?: unknown };
+      let find: ReturnType<typeof documentFindRange> | undefined;
+      if (attempt.adapter === 'find_document') {
+        try { find = documentFindRange(request); } catch { throw new CommandError('invalid_input', 'Document search must match its admitted PDF range and queries.'); }
+      }
+      const first = find?.firstPage ?? request.firstPage, count = find?.count ?? request.count;
+      if (typeof request.recordId !== 'string' || typeof request.revisionId !== 'string' || typeof first !== 'number' || typeof count !== 'number' || !Number.isSafeInteger(first) || first < 1 || !Number.isSafeInteger(count) || count < 1 || count > (find ? 200 : 20) ||
         typeof extracted.parser !== 'string' || !extracted.parser.trim() || extracted.parser.length > 256 || !Number.isSafeInteger(extracted.totalPages) || extracted.totalPages < first ||
         !Array.isArray(extracted.pages) || !extracted.pages.length || extracted.pages.length > count || extracted.pages.length !== Math.min(count, extracted.totalPages - first + 1) ||
         extracted.pages.some((page, index) => page.page !== first + index || typeof page.text !== 'string')) throw new CommandError('invalid_input', 'Extracted pages must match the admitted PDF range.');
@@ -113,7 +118,8 @@ export class KnowledgeContext {
       this.assert(claim.taskId, operation.id); this.work.markSent(claim, attemptId);
       const source = this.knowledge.inspect(request.recordId, request.revisionId);
       if (source?.content.kind !== 'asset' || source.content.mediaType !== 'application/pdf') return conflict('The document evidence is no longer available.');
-      const changes = documentPageChanges(source, extracted), missing = changes.filter(change => {
+      const changes = find ? findDocumentPageChanges(source, extracted, find.queries).changes : documentPageChanges(source, extracted);
+      const missing = changes.filter(change => {
         const existing = this.knowledge.inspect(change.recordId, change.revisionId);
         if (existing && (!isDeepStrictEqual(existing.content, change.content) || !isDeepStrictEqual(existing.links, change.links))) conflict('The parser output differs from its retained page revision.');
         return !existing;

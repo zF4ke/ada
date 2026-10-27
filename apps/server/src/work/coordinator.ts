@@ -931,11 +931,14 @@ export class WorkCoordinator extends EventEmitter {
               if (signal.aborted) return false;
               await this.persistence.work('markSent', claim, attempt!.id); return !signal.aborted;
             });
-          } else if (proposal.name === 'extract_document' || proposal.name === 'render_document_page') {
-            execution = await this.tools.extractDocument(this.persistence, proposal.arguments, signal, async () => {
+          } else if (proposal.name === 'extract_document' || proposal.name === 'find_document' || proposal.name === 'render_document_page') {
+            const authorize = async () => {
               if (signal.aborted) return false;
               await this.persistence.work('markSent', claim, attempt!.id); return !signal.aborted;
-            }, proposal.name === 'render_document_page', { claim, attemptId: attempt.id });
+            };
+            execution = proposal.name === 'find_document'
+              ? await this.tools.findDocument(this.persistence, proposal.arguments, signal, authorize, { claim, attemptId: attempt.id })
+              : await this.tools.extractDocument(this.persistence, proposal.arguments, signal, authorize, proposal.name === 'render_document_page', { claim, attemptId: attempt.id });
           } else if (proposal.name === 'import_image' || proposal.name === 'import_asset') {
             execution = await this.tools.importAsset(this.persistence, task.id, proposal.arguments, signal, async () => {
               if (signal.aborted) return false;

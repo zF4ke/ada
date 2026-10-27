@@ -1,6 +1,17 @@
 export type DocumentFindPage = { page: number; recordId: string; revisionId: string; text: string; recordText: string };
 const characterLimit = 16000;
 
+export type DocumentFindRequest = { recordId: string; revisionId: string; queries: string[]; firstPage?: number; maxPages?: number };
+export function documentFindRange(request: { queries?: unknown; firstPage?: unknown; maxPages?: unknown }) {
+  const queries = parseDocumentFind(request.queries);
+  if (!queries) throw new Error('Find requires one to six exact phrases.');
+  const firstPage = request.firstPage === undefined ? 1 : request.firstPage, count = request.maxPages === undefined ? 200 : request.maxPages;
+  if (typeof firstPage !== 'number' || !Number.isSafeInteger(firstPage) || firstPage < 1 ||
+    typeof count !== 'number' || !Number.isSafeInteger(count) || count < 1 || count > 200)
+    throw new Error('Find requires firstPage at least one and maxPages between 1 and 200.');
+  return { firstPage, count, queries };
+}
+
 export function parseDocumentFind(value: unknown): string[] | undefined {
   if (value === undefined) return;
   if (!Array.isArray(value) || value.length < 1 || value.length > 6 || value.some(query => typeof query !== 'string' || query.length < 1 || query.length > 200))

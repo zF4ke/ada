@@ -28,6 +28,31 @@ await mkdir(join(data, 'desktop'), { recursive: true });
 await writeFile(join(data, 'desktop', 'input.json'), JSON.stringify({ version: 1, draft: '', outbox: [], alertPreferences: { muted: true, volume: 0, tasks: false, messages: false, taskSound: 'none', messageSound: 'none' } }));
 const env = { ...process.env, ADA_DATA_DIR: data, ADA_NODE_PATH: process.execPath }; delete env.ELECTRON_RUN_AS_NODE;
 const desktop = await electron.launch({ executablePath: resolve('node_modules/electron/dist/electron.exe'), args: [resolve('dist/desktop/main.cjs'), '--background', '--mute-audio', '--disable-features=CalculateNativeWinOcclusion', '--disable-backgrounding-occluded-windows'], env, timeout: 30000 });
+async function captureFixture(page, name, screenshot, timeout = 7000) {
+  const native = await desktop.evaluate(({ BrowserWindow }) => {
+    const view = BrowserWindow.getAllWindows().find(view => view.webContents.getURL() === 'ada://app/index.html');
+    const before = { bounds: view.getBounds(), visible: view.isVisible(), focused: view.isFocused(), backgroundThrottling: view.webContents.getBackgroundThrottling() };
+    // Navigation can restore throttling or hide the fixture. Prepare every capture without activating it.
+    view.setFocusable(false); view.setBounds({ ...view.getBounds(), x: -30000, y: 0 });
+    view.webContents.setBackgroundThrottling(false); view.showInactive(); view.webContents.invalidate();
+    return { before, after: { bounds: view.getBounds(), visible: view.isVisible(), focused: view.isFocused(), backgroundThrottling: view.webContents.getBackgroundThrottling() } };
+  });
+  assert.equal(native.after.bounds.x, -30000); assert.equal(native.after.focused, false);
+  assert.equal(native.after.visible, true); assert.equal(native.after.backgroundThrottling, false);
+  const renderer = await page.evaluate(timeout => new Promise((resolvePaint, rejectPaint) => {
+    let previous = '', stable = 0, frames = 0;
+    const timer = setTimeout(() => rejectPaint(new Error('The isolated capture did not receive stable renderer frames.')), timeout);
+    const frame = () => {
+      const size = `${innerWidth}/${innerHeight}`; frames++; stable = size === previous ? stable + 1 : 0; previous = size;
+      if (stable >= 3) { clearTimeout(timer); resolvePaint({ width: innerWidth, height: innerHeight, frames, fonts: document.fonts.status }); } else requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
+  }), Math.min(timeout, 5000));
+  await writeFile(join(artifacts, `${name}-capture-diagnostic.json`), JSON.stringify({ native, renderer }, null, 2));
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+  await page.screenshot({ path: join(artifacts, screenshot), timeout });
+}
+
 try {
   await desktop.firstWindow();
   await backgroundDesktop(desktop);
@@ -58,7 +83,7 @@ try {
   const current = await page.evaluate(async () => (await window.ada.schedules()).items[0]);
   assert.equal(current.text, 'Review the updated quarterly report.'); assert.equal(current.timeZone, 'America/New_York');
   assert.equal(current.nextDueAt, '2099-10-01T15:15:00.000Z'); assert.equal(current.recurrence.frequency, 'monthly');
-  await page.screenshot({ path: join(artifacts, 'scheduled-work.png') });
+  await captureFixture(page, 'initial', 'scheduled-work.png');
   await reminder.getByRole('button', { name: 'Dismiss reminder' }).click(); await reminder.waitFor({ state: 'detached' });
   await row.getByRole('button', { name: 'Cancel schedule' }).click(); await row.waitFor({ state: 'detached' });
   await page.getByRole('button', { name: 'Show history' }).click();
@@ -79,33 +104,11 @@ try {
   assert.equal(await page.locator('.scheduled-reminder').count(), 52, 'Polling preserves the loaded reminder pages');
   assert.equal(await page.getByRole('button', { name: 'More reminders', exact: true }).count(), 0);
   await desktop.evaluate(({ BrowserWindow }) => { const view = BrowserWindow.getAllWindows().find(view => view.webContents.getURL() === 'ada://app/index.html'); view.setSize(520, 500); });
-  const captureState = await page.evaluate(async () => {
-    const before = { width: innerWidth, height: innerHeight, status: document.fonts.status, faces: [...document.fonts].map(font => ({ family: font.family, status: font.status })) };
-    const fontsReady = await Promise.race([document.fonts.ready.then(() => true), new Promise(done => setTimeout(() => done(false), 500))]);
-    return { before, fontsReady, width: innerWidth, height: innerHeight, status: document.fonts.status, readyState: document.readyState, visibility: document.visibilityState };
-  });
-  const nativeCaptureState = await desktop.evaluate(({ BrowserWindow }) => {
-    const view = BrowserWindow.getAllWindows().find(view => view.webContents.getURL() === 'ada://app/index.html');
-    const state = { bounds: view.getBounds(), contentBounds: view.getContentBounds(), visible: view.isVisible(), focused: view.isFocused(), backgroundThrottling: view.webContents.getBackgroundThrottling(), invalidateAvailable: typeof view.webContents.invalidate === 'function' };
-    // Navigation can restore background throttling. Repaint this isolated fixture before native capture.
-    view.setFocusable(false); view.webContents.setBackgroundThrottling(false); view.showInactive(); view.webContents.invalidate(); return state;
-  });
-  const settledCapture = await page.evaluate(() => new Promise((resolvePaint, rejectPaint) => {
-    let previous = '', stable = 0, frames = 0;
-    const timer = setTimeout(() => rejectPaint(new Error('The isolated capture did not receive stable renderer frames.')), 5000);
-    const frame = () => {
-      const size = `${innerWidth}/${innerHeight}`; frames++; stable = size === previous ? stable + 1 : 0; previous = size;
-      if (stable >= 3) { clearTimeout(timer); resolvePaint({ width: innerWidth, height: innerHeight, frames }); } else requestAnimationFrame(frame);
-    };
-    requestAnimationFrame(frame);
-  }));
-  await writeFile(join(artifacts, 'compact-capture-diagnostic.json'), JSON.stringify({ renderer: captureState, nativeBeforePaint: nativeCaptureState, settledCapture }, null, 2));
-  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
-  await page.screenshot({ path: join(artifacts, 'scheduled-work-compact.png'), timeout: 7000 });
+  await captureFixture(page, 'compact', 'scheduled-work-compact.png');
   console.log('Native scheduling controls, real HTTP writes, reminder dismissal, recurrence editing and compact layout passed.');
 } catch (error) {
   const page = desktop.windows().find(page => page.url() === 'ada://app/index.html');
-  if (page) { await page.screenshot({ path: join(artifacts, 'scheduled-work-failure.png'), timeout: 3000 }).catch(() => {}); console.log(JSON.stringify(await page.locator('.scheduled-work').evaluate(element => ({ rows: element.querySelectorAll('.schedule-row').length, reminders: element.querySelectorAll('.scheduled-reminder').length, width: element.clientWidth, scrollWidth: element.scrollWidth })).catch(() => ({ missingScheduleSection: true })))); }
+  if (page) { await captureFixture(page, 'failure', 'scheduled-work-failure.png', 3000).catch(() => {}); console.log(JSON.stringify(await page.locator('.scheduled-work').evaluate(element => ({ rows: element.querySelectorAll('.schedule-row').length, reminders: element.querySelectorAll('.scheduled-reminder').length, width: element.clientWidth, scrollWidth: element.scrollWidth })).catch(() => ({ missingScheduleSection: true })))); }
   throw error;
 } finally {
   const exited = new Promise(done => { if (desktop.process().exitCode !== null) done(); else desktop.process().once('exit', done); });

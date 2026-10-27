@@ -5,7 +5,12 @@ export class SearchError extends Error {
   constructor(readonly code: 'not_configured' | 'authentication' | 'quota' | 'rate_limit' | 'transport' | 'invalid_response' | 'cancelled', message: string) { super(message); }
 }
 
-/** Only the configured provider receives the query. Search snippets are leads, not observed page evidence. */
+const indexedEvidence = () => ({ evidence: 'indexed excerpts' as const,
+  sourceStatus: { origin: 'provider-index' as const, directlyRead: false as const, complete: false as const,
+    freshness: 'unverified' as const, authority: 'unclassified' as const, coverage: 'not-exhaustive' as const },
+  guidance: 'Provider-indexed snippets are partial and may be stale. Their timestamps record search retrieval, not page observation. Verify originals for essential current or disputed facts. After direct access fails, a clear excerpt from an identified primary source may support a narrow, uncontested claim that does not depend on current state. Attribute it as indexed and disclose the access limit; another attempt at the same unavailable page needs new evidence. Snippets do not verify live counts, complete coverage or absence.' });
+
+/** Only the configured provider receives queries; excerpts retain their indexed provenance. */
 export class WebSearch {
   private readonly credentials: ModelCredentials;
   constructor(directory: string, private readonly fetcher = fetch, credential = new ModelCredentials(directory, process.env.SERPER_API_KEY, 'serper')) { this.credentials = credential; }
@@ -21,14 +26,17 @@ export class WebSearch {
   async batch(queries: string[], count: number, signal: AbortSignal) {
     if (!Array.isArray(queries) || !queries.length || queries.length > 4 || queries.some(query => typeof query !== 'string' || !query.trim() || query.length > 1000)) throw new SearchError('invalid_response', 'Use between one and four queries, each up to 1000 characters.');
     const searches = await Promise.all(queries.map(async (query, index) => {
-      try { return { index, ok: true as const, ...await this.search(query, count, signal) }; }
+      try {
+        const { guidance: _guidance, ...observed } = await this.search(query, count, signal);
+        return { index, ok: true as const, ...observed };
+      }
       catch (error) {
         if (signal.aborted || error instanceof SearchError && error.code === 'cancelled') throw new SearchError('cancelled', 'Search stopped.');
         const code = error instanceof SearchError ? error.code : 'transport';
         return { index, ok: false as const, code, error: error instanceof SearchError ? error.message : 'Search could not complete.', retryable: ['transport', 'rate_limit', 'invalid_response'].includes(code) };
       }
     }));
-    return { searches, evidence: 'search leads' as const, credits: searches.every(item => item.ok && item.credits !== null) ? searches.reduce((total, item) => total + (item.ok ? item.credits ?? 0 : 0), 0) : null, cost: null };
+    return { searches, ...indexedEvidence(), credits: searches.every(item => item.ok && item.credits !== null) ? searches.reduce((total, item) => total + (item.ok ? item.credits ?? 0 : 0), 0) : null, cost: null };
   }
   async search(query: string, count: number, signal: AbortSignal): Promise<WebSearchResponse> {
     if (!query.trim() || query.length > 1000 || !Number.isInteger(count) || count < 1 || count > 10) throw new SearchError('invalid_response', 'Use a query up to 1000 characters and between 1 and 10 results.');
@@ -63,6 +71,6 @@ export class WebSearch {
       results.push({ title: redact(item.title).slice(0, 300), url: redact(url.href).slice(0, 4000), snippet: redact(item.snippet ?? '').slice(0, 2000) });
     }
     const credits = 'credits' in body && typeof body.credits === 'number' && Number.isFinite(body.credits) && body.credits >= 0 ? body.credits : null;
-    return { provider: 'serper', query: redact(query.trim()), retrievedAt: new Date().toISOString(), results, credits, cost: null, evidence: 'search leads' };
+    return { provider: 'serper', query: redact(query.trim()), retrievedAt: new Date().toISOString(), results, credits, cost: null, ...indexedEvidence() };
   }
 }

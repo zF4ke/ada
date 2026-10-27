@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { KnowledgeChange, KnowledgeRevision } from '../../../../packages/protocol/src/knowledge.ts';
+import { findDocumentText } from './document-find.ts';
 
 export type DocumentTextExtraction = { parser: string; totalPages: number; pages: { page: number; text: string }[] };
 export function documentIdentity(parts: unknown[]) {
@@ -17,4 +18,16 @@ export function documentPageChanges(record: KnowledgeRevision, extracted: Docume
         scope: { mode: 'contextual', basis: 'inferred', description: `Extracted text from ${name}, page ${page.page}.`, entities: [record.recordId] } },
       links: [{ recordId: record.recordId, revisionId: record.revisionId, role: 'derived_from' }] };
   });
+}
+
+/** Search the complete parsed range but retain only the pages whose passages are returned. */
+export function findDocumentPageChanges(record: KnowledgeRevision, extracted: DocumentTextExtraction, queries: string[]) {
+  const all = documentPageChanges(record, extracted);
+  const found = findDocumentText(extracted.pages.map((page, index) => {
+    const change = all[index]!;
+    if (change.content.kind !== 'statement') throw new Error('Extracted page text needs a retained interpretation.');
+    return { ...page, recordId: change.recordId, revisionId: change.revisionId, recordText: change.content.text };
+  }), queries);
+  const matched = new Set(found.matches.flatMap(match => match.found ? [match.recordId] : []));
+  return { ...found, changes: all.filter(change => matched.has(change.recordId)) };
 }

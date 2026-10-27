@@ -2,7 +2,7 @@
   "type": "function",
   "function": {
     "name": "web_search",
-    "description": "Search the web using the owner-configured Serper account. query accepts one string or up to four independent queries to run concurrently. Returns bounded search leads with provider, URLs, snippets, retrieval time, reported credits and per-query failures. Read selected originals with read_web_sources before citing their content. Use browser tools when rendering or interaction is needed. Does not scrape Google or switch providers. Each query may consume provider credits.",
+    "description": "Search using the owner-configured Serper account. query accepts one string or up to four independent queries concurrently. Returns bounded provider-indexed excerpts, URLs, retrieval time, reported credits, per-query failures and evidence qualifications. Read originals for essential current or disputed facts and broader source coverage. After direct access fails, follow the returned guidance for narrow claims attributed to indexed primary-source excerpts. Snippets do not prove live counts or absence. Use browser tools for rendering or interaction. Each query may consume provider credits; no provider substitution occurs.",
     "parameters": {
       "type": "object",
       "properties": {

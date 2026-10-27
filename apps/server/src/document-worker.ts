@@ -7,6 +7,8 @@ import { createCanvas } from '@napi-rs/canvas';
 // Parsing runs outside the coordinator so Stop can terminate even a busy parser.
 const request = workerData as { bytes: Uint8Array; firstPage: number; count: number; render?: boolean };
 try {
+  if (!Number.isSafeInteger(request.firstPage) || request.firstPage < 1 || !Number.isSafeInteger(request.count) || request.count < 1 || request.count > 200)
+    throw new Error('PDF parsing requires a first page and at most 200 pages.');
   const assets = dirname(createRequire(import.meta.url).resolve('pdfjs-dist/package.json'));
   const assetDirectory = (name: string) => join(assets, name).replaceAll('\\', '/') + '/';
   const loading = getDocument({ data: request.bytes, useSystemFonts: false,

@@ -14,7 +14,7 @@ const standalone = new Set([
   ...screenToolNames, ...javascriptToolNames, ...mcpToolNames, ...mediaToolNames,
   ...pluginLibraryToolNames,
   'revise_knowledge', 'consolidate_knowledge', 'report_memory_insight', 'import_sources', 'import_external_thread',
-  'wait_for_update', 'load_workspace_dependencies', 'extract_document', 'render_document_page',
+  'wait_for_update', 'load_workspace_dependencies', 'extract_document', 'find_document', 'render_document_page',
   'import_image', 'import_asset', 'inspect_image', 'create_checkpoint', 'read_task_history', 'compact_task_context',
   'browser_upload', 'browser_download', 'browser_handoff', 'launch_external_project', 'launch_application',
 ]);

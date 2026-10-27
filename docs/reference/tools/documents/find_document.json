@@ -1,0 +1,45 @@
+{
+  "type": "function",
+  "function": {
+    "name": "find_document",
+    "description": "Find the first exact case-insensitive passage per query in a retained PDF revision. Defaults to scanning from page 1 through at most 200 pages, including appendices; maxPages can lower this bound. Supply nextPage as firstPage to continue. Returns the actual searched range, complete when this range reaches the document end, and scoped missing queries. Up to six passages share 16000 UTF-16 characters with retained page IDs, qualifications and exact record offsets. Only matched pages are retained as interpretations; the original PDF remains retained. No OCR or visual interpretation. Run alone.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "recordId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "revisionId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "queries": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 6,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "firstPage": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "maxPages": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 200
+        }
+      },
+      "required": [
+        "recordId",
+        "revisionId",
+        "queries"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

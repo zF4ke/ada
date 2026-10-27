@@ -20,6 +20,13 @@ test('independent search queries run concurrently and retain partial failures an
     const result = await search.batch(['first', 'limited', 'third'], 1, signal);
     assert.ok(maximum > 1); assert.equal(calls, 3); assert.equal(result.searches.length, 3);
     assert.equal(result.searches[0]!.ok, true); assert.equal(result.searches[1]!.ok, false); assert.equal(result.searches[2]!.ok, true);
+    assert.deepEqual(result.sourceStatus, { origin: 'provider-index', directlyRead: false, complete: false, freshness: 'unverified', authority: 'unclassified', coverage: 'not-exhaustive' });
+    assert.equal(result.evidence, 'indexed excerpts'); assert.ok(result.guidance.length > 0);
+    const failed = result.searches[1]!; assert.equal(failed.ok, false);
+    if (failed.ok) throw new Error('The failed query must remain explicit.');
+    assert.equal(failed.code, 'rate_limit'); assert.equal(failed.retryable, true);
+    assert.equal(Object.hasOwn(failed, 'results'), false); assert.equal(Object.hasOwn(failed, 'retrievedAt'), false);
+    assert.ok(result.searches.filter(item => item.ok).every(item => !Object.hasOwn(item, 'guidance')), 'One batch guidance applies to its indexed results.');
     assert.equal(result.credits, null, 'A failed request has no observed credit charge.'); assert.ok(!JSON.stringify(result).includes(secret));
     const all = await search.batch(['one', 'two'], 1, signal); assert.equal(all.credits, 2);
     await assert.rejects(search.batch(Array(5).fill('too many'), 1, signal)); assert.equal(calls, 5);
@@ -46,7 +53,7 @@ test('search redacts decoded strings using the key captured before concurrent ro
     assert.equal(result.results[0]!.title, '[redacted]'); assert.equal(result.results[0]!.snippet, '[redacted]');
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
-test('web search returns bounded leads and credits while keeping credentials out of results and failures', async () => {
+test('web search returns qualified indexed excerpts and credits while keeping credentials out of results and failures', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'Ada search '));
   try {
     const credentials = new ModelCredentials(directory, secret, 'serper');
@@ -57,7 +64,10 @@ test('web search returns bounded leads and credits while keeping credentials out
       return Response.json({ organic: [{ title: `Title ${secret}`, link: 'https://example.invalid/page', snippet: 'Lead only' }, { title: 'Second', link: 'https://example.invalid/2' }], credits: 1 });
     }, credentials);
     const result = await search.search(' query ', 1, signal);
-    assert.equal(result.results.length, 1); assert.equal(result.credits, 1); assert.equal(result.evidence, 'search leads');
+    assert.equal(result.results.length, 1); assert.equal(result.credits, 1); assert.equal(result.evidence, 'indexed excerpts');
+    assert.deepEqual(result.sourceStatus, { origin: 'provider-index', directlyRead: false, complete: false, freshness: 'unverified', authority: 'unclassified', coverage: 'not-exhaustive' });
+    assert.equal(result.results[0]!.url, 'https://example.invalid/page'); assert.equal(result.results[0]!.snippet, 'Lead only');
+    assert.ok(result.guidance.length > 0); assert.equal(Object.hasOwn(result, 'observedAt'), false);
     assert.equal(JSON.stringify(result).includes(secret), false); assert.match(result.results[0]!.title, /redacted/);
     assert.ok(Number.isFinite(Date.parse(result.retrievedAt))); assert.equal(result.cost, null);
     await credentials.set('persisted-search-key');
@@ -77,7 +87,9 @@ test('web search distinguishes empty results, malformed data, missing credential
   try {
     const credentials = new ModelCredentials(directory, secret, 'serper');
     const empty = new WebSearch(directory, async () => Response.json({ organic: [] }), credentials);
-    assert.deepEqual((await empty.search('query', 10, signal)).results, []);
+    const absent = await empty.search('query', 10, signal);
+    assert.deepEqual(absent.results, []); assert.equal(absent.sourceStatus.coverage, 'not-exhaustive');
+    assert.equal(absent.sourceStatus.freshness, 'unverified'); assert.equal(absent.sourceStatus.directlyRead, false);
     for (const payload of [{}, { organic: 'bad' }, { organic: [{ title: 'Unsafe', link: 'file:///C:/owner.txt' }] }, { organic: [{ title: 'No URL' }] }]) {
       await assert.rejects(new WebSearch(directory, async () => Response.json(payload), credentials).search('query', 1, signal), error => error instanceof SearchError && error.code === 'invalid_response');
     }

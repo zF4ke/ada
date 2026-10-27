@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { findDocumentText, parseDocumentFind, type DocumentFindPage } from '../apps/server/src/work/document-find.ts';
+import { documentFindRange, findDocumentText, parseDocumentFind, type DocumentFindPage } from '../apps/server/src/knowledge/document-find.ts';
 
 function page(number: number, text: string): DocumentFindPage {
   const prefix = `PDF text extraction, page ${number}. Reading order may be imperfect. No OCR.\n\n`;
@@ -70,4 +70,13 @@ test('find validation rejects malformed or oversized queries and inconsistent re
   const broken = page(1, 'retained text'); broken.recordText = 'different text';
   assert.throws(() => findDocumentText([broken], ['retained']), /no longer matches/);
   assert.throws(() => findDocumentText([], ['phrase']), /page range/);
+});
+
+test('document search defaults to 200 pages and continues directly at nextPage', () => {
+  assert.deepEqual(documentFindRange({ queries: ['phrase'] }), { firstPage: 1, count: 200, queries: ['phrase'] });
+  assert.deepEqual(documentFindRange({ queries: ['phrase'], firstPage: 201, maxPages: 1 }), { firstPage: 201, count: 1, queries: ['phrase'] });
+  for (const request of [{}, { queries: [] }, { queries: ['x'], firstPage: 0 }, { queries: ['x'], maxPages: 201 },
+    { queries: ['x'], maxPages: 0 }, { queries: ['x'], firstPage: null }, { queries: ['x'], maxPages: null },
+    { queries: ['x'], firstPage: 1.5 }, { queries: ['x'], firstPage: Number.MAX_SAFE_INTEGER + 1 }])
+    assert.throws(() => documentFindRange(request));
 });
