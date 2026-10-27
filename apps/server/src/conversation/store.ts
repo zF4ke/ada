@@ -188,7 +188,7 @@ export class InterpretationStore {
         } catch { /* Historical plain text is not a context envelope. */ }
       }
     }
-    for (const item of recent.items) if (!appending || item.sequence > prior!.sequence) identities.add(item.commandId);
+    for (const item of recent.items) if (!appending || item.sequence > prior!.sequence || item.handling?.consequences.some(consequence => ['note', 'tentative'].includes(consequence.kind))) identities.add(item.commandId);
     // Read current retained records again. A cached prompt cannot revive erased
     // sources or hide a later correction to Ada's reply.
     const items = this.db.prepare(`SELECT e.sequence,c.command_id AS commandId,c.received_at AS receivedAt,p.inline_text AS content,h.value AS handling

@@ -4,7 +4,8 @@ export type IndexState = { generation: string; segments: number; indexed: number
 
 export type RetrievalPolicy = { version: string; lexical: number; semantic: number; experiences: number; related: number; rankOffset: number;
   expansion?: 'evidence' | 'relationships' | 'experiences'; maximumRepresentativesPerLineage?: number };
-export type RetrievalQuery = { text: string; at?: string; taskId?: string; application?: string; directIds?: string[];
+export type CaptureWindow = { capturedAfter?: string; capturedBefore?: string };
+export type RetrievalQuery = CaptureWindow & { text: string; at?: string; taskId?: string; application?: string; directIds?: string[];
   hydrationBudgetBytes?: number;
   maximumHydratedRecords?: number;
   semanticError?: string;
@@ -25,8 +26,8 @@ export type KnowledgeCandidates = {
 export type RecallRef = { recordId: string; revisionId: string };
 export type RecallScope = { commandId?: string; taskId?: string; application?: string };
 export type RecallBudget = { maximumQueries: number; maximumRounds: number; maximumCandidates: number; maximumHydratedBytes: number; maximumInputTokens: number; maximumElapsedMs: number };
-export type RecallFacetRequest = { id: string; query: string; aliases?: string[]; directIds?: string[]; at?: string };
-export type RecallFacet = { id: string; query: string; at?: string; status: 'supported' | 'inferred' | 'unresolved' | 'not-found'; evidence: RecallRef[]; reason?: string };
+export type RecallFacetRequest = CaptureWindow & { id: string; query: string; aliases?: string[]; directIds?: string[]; at?: string };
+export type RecallFacet = CaptureWindow & { id: string; query: string; at?: string; status: 'supported' | 'inferred' | 'unresolved' | 'not-found'; evidence: RecallRef[]; reason?: string };
 export type RecallEvidence = RecallRef & { kind: KnowledgeRevision['kind']; reasons: KnowledgeCandidate['reasons']; requiredBy: string[];
   passages: { start: number; end: number; totalLength: number; offsetUnit: 'utf16' }[];
   occurredAt?: string; capturedAt: string; revisedAt: string; validFrom?: string | null; validUntil?: string | null;

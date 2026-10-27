@@ -47,6 +47,7 @@ export type DesktopBridge = {
   configureUpdates(settings: import('./updates.ts').UpdateSettings): Promise<import('./updates.ts').UpdateState>;
   downloadAdaUpdate(): Promise<import('./updates.ts').UpdateState>;
   cancelAdaUpdate(): Promise<void>;
+  cancelUpdate(id?: string): Promise<void>;
   openAdaUpdate(): Promise<void>;
   preparePluginUpdate(id: string): Promise<import('./updates.ts').PluginUpdateReview>;
   applyPluginUpdate(id: string): Promise<import('./updates.ts').UpdateState>;

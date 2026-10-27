@@ -38,6 +38,25 @@ test('native conversation receipts require an actually committed interpretation 
   } finally { store.close(); await rm(directory, { recursive: true, force: true }); }
 });
 
+test('a reduced prior prompt cannot hide a recent owner note on the next turn', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'Ada recent owner note ')), store = new ConversationStore(join(directory, 'ada.sqlite'));
+  try {
+    const note = { version: 1 as const, conversationId: 'main' as const, commandId: randomUUID(), content: 'Hoje tenho de levar o pacote ao correio antes de fechar.' };
+    store.accept(note);
+    const noteRequest = parseModelRequest({ id: randomUUID(), model: 'fixture', messages: [{ role: 'user', content: JSON.stringify({ currentSource: note, history: { mode: 'append', items: [] } }) }] });
+    store.interpretation.prepare(note.commandId, noteRequest);
+    store.interpretation.commit(note.commandId, noteRequest.id, [{ kind: 'note', meaning: 'The owner must take the parcel to the post office today before it closes.', span: { start: 0, end: note.content.length, quote: note.content } }]);
+    const unrelated = { ...note, commandId: randomUUID(), content: 'I like the blue theme.' };store.accept(unrelated);
+    const reduced = parseModelRequest({ id: randomUUID(), model: 'fixture', messages: [{ role: 'user', content: JSON.stringify({ currentSource: unrelated, history: { mode: 'append', items: [] } }) }] });
+    store.interpretation.prepare(unrelated.commandId, reduced);store.interpretation.commit(unrelated.commandId, reduced.id, [{ kind: 'reply', text: 'Understood.', span: { start: 0, end: unrelated.content.length, quote: unrelated.content } }]);
+    const question = { ...note, commandId: randomUUID(), content: 'What do I need to do today?' };store.accept(question);
+    const history = store.interpretation.bootstrapHistory(question.commandId);
+    assert.ok(history.items.some(item => item.commandId === note.commandId && item.content === note.content), 'The retained owner note must survive an empty optional-history projection.');
+    const original = store.knowledge.input(note.commandId)!.source, plan = store.deletionPlan([original.recordId]);store.eraseKnowledge(randomUUID(), plan.roots, plan.fingerprint);
+    assert.ok(!store.interpretation.bootstrapHistory(question.commandId).items.some(item => item.commandId === note.commandId));
+  } finally { store.close();await rm(directory, { recursive: true, force: true }); }
+});
+
 test('retained conversation appends past twelve turns, rolls over with room to grow and respects erasure', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'Ada conversation cache ')), store = new ConversationStore(join(directory, 'ada.sqlite'));
   let previous: ReturnType<typeof cacheableConversationMessages> = [], previousCount = 0, rollovers = 0, growingAfterRollover = false;

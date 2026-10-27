@@ -158,6 +158,7 @@ if (tests.length) {
 
 await build({ ...common, entryPoints: ['scripts/evaluate-conversation.ts'], outfile: 'dist/tests/evaluate-conversation.cjs', external: ['better-sqlite3', 'sqlite-vec', 'playwright-core'] });
 await build({ ...common, entryPoints: ['scripts/evaluate-initiative.ts'], outfile: 'dist/tests/evaluate-initiative.cjs', external: ['better-sqlite3', 'sqlite-vec', 'playwright-core'] });
+await build({ ...common, entryPoints: ['scripts/evaluate-personal-agenda.ts'], outfile: 'dist/tests/evaluate-personal-agenda.cjs', external: ['better-sqlite3', 'sqlite-vec', 'playwright-core'] });
 await build({ ...common, entryPoints: ['scripts/evaluate-context-selection.ts'], outfile: 'dist/tests/evaluate-context-selection.cjs', external: ['better-sqlite3', 'sqlite-vec', 'playwright-core'] });
 await build({ ...common, entryPoints: ['scripts/evaluate-adaptive-recall.ts'], outfile: 'dist/tests/evaluate-adaptive-recall.cjs', external: ['better-sqlite3', 'sqlite-vec', 'playwright-core'] });
 await build({ ...common, entryPoints: ['scripts/evaluate-recall-answers.ts'], outfile: 'dist/tests/evaluate-recall-answers.cjs', external: ['better-sqlite3', 'sqlite-vec', 'playwright-core'] });

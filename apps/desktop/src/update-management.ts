@@ -23,7 +23,8 @@ export async function registerUpdates(parent: BrowserWindow, directory: string, 
   ipcMain.handle('ada:updates-check', event => { guard(event); return updates.check(); });
   ipcMain.handle('ada:updates-configure', (event, settings: unknown) => { guard(event); return updates.configure(settings); });
   ipcMain.handle('ada:updates-download', event => { guard(event); return updates.downloadAda(); });
-  ipcMain.handle('ada:updates-cancel-download', event => { guard(event); updates.cancelAdaDownload(); });
+  ipcMain.handle('ada:updates-cancel-download', event => { guard(event); return updates.cancelAdaDownload(); });
+  ipcMain.handle('ada:updates-cancel', (event, id: unknown) => { guard(event); if (id !== undefined && (typeof id !== 'string' || !/^[a-f0-9-]{36}$/i.test(id))) throw new Error('Choose the current update operation.'); return updates.cancelUpdate(id as string | undefined); });
   ipcMain.handle('ada:updates-open', event => { guard(event); return updates.openAdaSetup(); });
   const identity = (raw: unknown) => { if (typeof raw !== 'string' || !/^[a-f0-9-]{36}$/.test(raw)) throw new Error('Review the current update first.'); return raw; };
   ipcMain.handle('ada:updates-plugin-prepare', (event, id: unknown) => { guard(event); return updates.preparePlugin(identity(id)); });

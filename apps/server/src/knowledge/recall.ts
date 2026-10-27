@@ -51,6 +51,10 @@ export class AdaptiveRecall {
       !item || typeof item.id !== 'string' || !item.id || item.id.length > 100 || typeof item.query !== 'string' || item.query.length > 64_000 ||
       item.aliases !== undefined && (!Array.isArray(item.aliases) || item.aliases.length > 4 || item.aliases.some(alias => typeof alias !== 'string' || !alias || alias.length > 1000)) ||
       item.directIds !== undefined && (!Array.isArray(item.directIds) || item.directIds.length > 128 || item.directIds.some(id => typeof id !== 'string')))) invalid('Batch up to eight distinct evidence requests with bounded aliases.');
+    for (const facet of facets) {
+      for (const value of [facet.capturedAfter, facet.capturedBefore]) if (value !== undefined && (typeof value !== 'string' || value.length > 64 || !Number.isFinite(Date.parse(value)))) invalid('Invalid capture-time bound.');
+      if (facet.capturedAfter && facet.capturedBefore && Date.parse(facet.capturedAfter) >= Date.parse(facet.capturedBefore)) invalid('The capture-time window must have a positive duration.');
+    }
     const budget = { ...(facets.length > 1 ? recallPolicy.expanded : recallPolicy.focused), ...request.budget };
     if (Object.entries(budget).some(([name, value]) => !Number.isSafeInteger(value) || value < 1 || value > ({ maximumQueries: 64, maximumRounds: 12, maximumCandidates: 512,
       maximumHydratedBytes: 32_000_000, maximumInputTokens: 32_000, maximumElapsedMs: 60_000 } as Record<string, number>)[name]!)) invalid('Invalid recall budget.');
@@ -86,12 +90,12 @@ export class AdaptiveRecall {
         spent.candidates >= budget.maximumCandidates ||
         spent.elapsedMs + Date.now() - started >= budget.maximumElapsedMs) { stopped = true; break; }
       const directIds = [...new Set([...(facet.directIds ?? []), ...existing.map(item => item.recordId)])];
-      const query: RetrievalQuery = { text, ...request.scope, ...(facet.at ? { at: facet.at } : {}), directIds,
+      const query: RetrievalQuery = { text, ...request.scope, capturedAfter: facet.capturedAfter, capturedBefore: facet.capturedBefore, ...(facet.at ? { at: facet.at } : {}), directIds,
         hydrationBudgetBytes: Math.max(0, budget.maximumHydratedBytes - spent.hydratedBytes),
         maximumHydratedRecords: Math.max(0, budget.maximumCandidates - spent.candidates),
         policy: { ...retrievalPolicy, lexical: 12, semantic: 12, experiences: 4, related: 16, expansion: 'relationships' } };
       spent.queries++;
-      const semanticQuery = this.semantic && !local ? await abortable(this.semantic.query(query, signal), signal) : query;
+      const semanticQuery = this.semantic && !local && text.trim() ? await abortable(this.semantic.query(query, signal), signal) : query;
       signal.throwIfAborted();
       const cacheKey = JSON.stringify([query, semanticQuery.embedding?.generation ?? null]);
       let result: KnowledgeCandidates;
@@ -178,7 +182,7 @@ export class AdaptiveRecall {
     const resultFacets = facets.map(facet => {
       const refs = (facetEvidence.get(facet.id) ?? []).filter(item => selectedRefs.has(identity(item)));
       gaps.push({ kind: refs.length ? 'unresolved' : 'not-found', facetId: facet.id, message: refs.length ? 'Retrieved passages still need the acting model to check their support and conflicts.' : 'This bounded search found no supporting passage for this facet.' });
-      return { id: facet.id, query: facet.query, ...(facet.at ? { at: facet.at } : {}), status: refs.length ? 'unresolved' as const : 'not-found' as const, evidence: refs };
+      return { id: facet.id, query: facet.query, capturedAfter: facet.capturedAfter, capturedBefore: facet.capturedBefore, ...(facet.at ? { at: facet.at } : {}), status: refs.length ? 'unresolved' as const : 'not-found' as const, evidence: refs };
     });
     const observed = new Set([...all.map(item => identity(ref(item))), ...(coverage.hydrationOmissions ?? []).map(identity)]);
     const unreadDependencies = [...new Map(gaps.filter(gap => gap.kind === 'required-evidence').flatMap(gap => gap.references ?? [])

@@ -37,7 +37,9 @@ async function until(check) {
   }
 }
 const release = { draft: false, prerelease: false, tag_name: 'v' + nextVersion, html_url: 'https://github.com/zF4ke/ada/releases/tag/v' + nextVersion, body: '## Update fixture\n\nReadable release notes.', assets: [{ name: 'Ada-Setup-' + nextVersion + '.exe', browser_download_url: 'https://github.com/zF4ke/ada/releases/download/v' + nextVersion + '/Ada-Setup-' + nextVersion + '.exe', size: installer.length, digest: 'sha256:' + installerHash }] };
-let catalogEmpty = false;
+let catalogEmpty = false, heldBuildId;
+const unrelatedBuildId = randomUUID();
+plugins.library.jobs.push({ id: unrelatedBuildId, status: 'running', progress: { phase: 'building' } });
 const server = createServer((req, res) => { void (async () => {
   if (req.headers.authorization !== 'Bearer ' + token) { res.writeHead(401).end(); return; }
   const url = new URL(req.url, 'http://localhost');
@@ -56,7 +58,9 @@ const server = createServer((req, res) => { void (async () => {
       plugins.library.jobs.push({ id: operationId, status: 'completed' }); answer({ operationId });
     } else if (command.kind === 'select') {
       assert.equal(command.expectedGeneration, plugins.library.state.active.generation);
-      plugins.library.state.active.packages = command.packages; plugins.library.state.active.generation++; answer({ operationId: randomUUID() });
+      heldBuildId = randomUUID(); plugins.library.jobs.push({ id: heldBuildId, status: 'running', progress: { phase: 'checking' } }); answer({ operationId: heldBuildId });
+    } else if (command.kind === 'cancel-job') {
+      assert.equal(command.jobId, heldBuildId); const job = plugins.library.jobs.find(job => job.id === heldBuildId); job.status = 'interrupted'; answer({ cancelled: true });
     } else throw new Error('Unexpected update fixture command.');
   }
   else if (await plugins.handle(req, res, url)) return;
@@ -83,7 +87,7 @@ try {
       if (url.startsWith('https://api.github.com/repos/zF4ke/ada/releases')) { globalThis.updateFixtureRequests.push('release'); return Response.json(globalThis.updateFixtureNoAda ? [] : [data.release]); }
       if (url === 'https://raw.githubusercontent.com/zF4ke/ada-plugins/main/catalog.json') { globalThis.updateFixtureRequests.push('catalog'); return Response.json(globalThis.updateFixtureEmptyCatalog ? { ...data.catalog, packages: [] } : data.catalog); }
       const asset = data.assets.find(item => item.catalog.url === url);
-      if (asset) { globalThis.updateFixtureRequests.push('plugin'); const bytes = Buffer.from(asset.archive, 'base64'); if (!globalThis.holdPluginTransfers) return new Response(bytes); return new Response(new ReadableStream({ start(controller) { const half = Math.max(1, Math.floor(bytes.length / 2)); controller.enqueue(bytes.subarray(0, half)); globalThis.releasePluginTransfer = () => { controller.enqueue(bytes.subarray(half)); controller.close(); }; } }), { headers: { 'Content-Length': String(bytes.length) } }); }
+      if (asset) { globalThis.updateFixtureRequests.push('plugin'); const bytes = Buffer.from(asset.archive, 'base64'); if (!globalThis.holdPluginTransfers) return new Response(bytes); return new Response(new ReadableStream({ start(controller) { init.signal.addEventListener('abort', () => controller.error(new DOMException('Cancelled', 'AbortError')), { once: true }); const half = Math.max(1, Math.floor(bytes.length / 2)); controller.enqueue(bytes.subarray(0, half)); globalThis.releasePluginTransfer = () => { controller.enqueue(bytes.subarray(half)); controller.close(); }; } }), { headers: { 'Content-Length': String(bytes.length) } }); }
       if (url === data.release.assets[0].browser_download_url) {
         globalThis.updateFixtureRequests.push('installer'); const bytes = Buffer.from(data.installer, 'base64');
         if (!globalThis.holdUpdateInstaller) return new Response(bytes);
@@ -127,7 +131,7 @@ try {
   await page.keyboard.press('Escape');
   await desktop.evaluate(() => { globalThis.holdPluginTransfers = true; });
   await updates.getByRole('button', { name: 'Update all', exact: true }).click();
-  await updates.locator('.update-status').getByText(/Downloading plugin updates/).waitFor();
+  await updates.locator('.update-status').getByText(/Downloading/).waitFor();
   await until(async () => await updates.locator('.update-plugin-progress').count() === 4);
   const alignment = await updates.locator('.update-status').evaluate(element => { const icon = element.querySelector('.ui-spinner').getBoundingClientRect(), text = element.querySelector('span:not(.ui-spinner)').getBoundingClientRect(); return { centers: Math.abs(icon.y + icon.height / 2 - text.y - text.height / 2), gap: text.x - icon.right }; });
   assert.ok(alignment.centers <= 1 && alignment.gap >= 8);
@@ -139,7 +143,12 @@ try {
     await page.screenshot({ path: 'artifacts/update-groups/progress-' + width + '.png' });
   }
   await until(() => desktop.evaluate(() => typeof globalThis.releasePluginTransfer === 'function'));
-  await desktop.evaluate(() => { globalThis.holdPluginTransfers = false; globalThis.releasePluginTransfer(); });
+  await updates.getByRole('button', { name: 'Cancel update', exact: true }).click();
+  await updates.getByText('Update cancelled.', { exact: true }).waitFor();
+  assert.equal(await page.evaluate(async () => (await window.ada.updates()).pluginBatchReview), undefined);
+  assert.ok((await page.evaluate(async () => (await window.ada.plugins('desktop')).state.active.packages)).every(item => item.package.version !== '1.2.0'));
+  await desktop.evaluate(() => { globalThis.holdPluginTransfers = false; });
+  await updates.getByRole('button', { name: 'Update all', exact: true }).click();
 
   const review = page.getByRole('dialog', { name: 'Review plugin updates', exact: true }); await review.waitFor();
   await review.getByText('No managed permissions requested.', { exact: true }).first().waitFor();
@@ -169,6 +178,15 @@ try {
   await review.waitFor({ state: 'hidden' });
   assert.equal(await page.evaluate(async () => (await window.ada.theme()).selection.package.version), '1.2.0');
   assert.equal(plugins.requests.filter(item => item.kind === 'select').length, 1);
+  const runningUpdate = updates.getByRole('group', { name: 'Plugin updates update', exact: true });
+  await runningUpdate.getByText('Running checks / Ada server', { exact: true }).waitFor();
+  await rail.getByRole('button', { name: 'Tasks', exact: true }).click();
+  await rail.getByRole('button', { name: 'Recovery', exact: true }).click();
+  await runningUpdate.getByRole('button', { name: 'Cancel update', exact: true }).click();
+  await updates.getByText('Update operation stopped.', { exact: true }).waitFor();
+  assert.equal(plugins.library.jobs.find(job => job.id === heldBuildId).status, 'interrupted');
+  assert.equal(plugins.library.jobs.find(job => job.id === unrelatedBuildId).status, 'running');
+
   await check();
   await page.waitForFunction(async () => !(await window.ada.updates()).checking);
   assert.equal(await updates.getByRole('button', { name: 'Download and review', exact: true }).count(), 0);
@@ -183,7 +201,7 @@ try {
     await page.screenshot({ path: `tmp/desktop/optional-updates-${width}.png` });
   }
   const axe = await new AxeBuilder({ page }).setLegacyMode().include('.recovery-updates').withTags(['wcag2a', 'wcag2aa']).analyze(); assert.deepEqual(axe.violations.map(item => ({ id: item.id, impact: item.impact })), []);
-  console.log(JSON.stringify({ metadataOnlyChecks: true, quietRecoveryBadge: true, explicitInstallerDownload: true, cancellationAndRetry: true, verifiedInstaller: true, pluginReview: true, bulkUpdateReview: true, groupedPluginRows: 4, reviewedHostParts: 4, disabledPreserved: true, draftPreserved: true, geometry, axe: true }));
+  console.log(JSON.stringify({ metadataOnlyChecks: true, quietRecoveryBadge: true, explicitInstallerDownload: true, cancellationAndRetry: true, pluginDownloadCancellation: true, pluginBuildCancellation: true, unrelatedBuildPreserved: true, verifiedInstaller: true, pluginReview: true, bulkUpdateReview: true, groupedPluginRows: 4, reviewedHostParts: 4, disabledPreserved: true, draftPreserved: true, geometry, axe: true }));
   await desktop.close(); desktop = undefined;
   desktop = await electron.launch({ executablePath: resolve('node_modules/electron/dist/electron.exe'), args: [resolve('dist/desktop/main.cjs'), '--ada-server-manager', '--mute-audio'], env });
   const manager = await mainDesktopPage(desktop, 'ada://app/index.html?server-manager');

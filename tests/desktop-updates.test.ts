@@ -122,6 +122,57 @@ async function updater(t: test.TestContext, overrides: Partial<UpdateDependencie
   t.after(() => service.close()); await service.initialize(); assert.equal(service.state().settings.automatic, true);
   return { service, library, commands, seen, directory };
 }
+
+test('cancelling plugin downloads joins only their owned job and keeps the active selection', async t => {
+  let entered!: () => void, releaseCleanup!: () => void;
+  const started = new Promise<void>(done => { entered = done; });
+  const cleanup = new Promise<void>(done => { releaseCleanup = done; });
+  const jobId = '10000000-0000-4000-8000-000000000001', cancelled: string[] = [];
+  const { service, library } = await updater(t, { delay: async () => new Promise(done => setTimeout(done, 5)),
+    command: async command => {
+      if (command.kind === 'install') { entered(); return { operationId: jobId }; }
+      assert.equal(command.kind, 'cancel-job');
+      if (command.kind === 'cancel-job') { cancelled.push(command.jobId); await cleanup; library.jobs![0]!.status = 'cancelled'; }
+      return {};
+    },
+  });
+  library.jobs = [{ id: jobId, kind: 'install', status: 'running', acceptedAt: '', updatedAt: '' }];
+  const before = structuredClone(library.state.active);
+  await service.check();
+  const preparing = service.preparePlugins(service.state().plugins.map(item => item.id));
+  const rejected = assert.rejects(preparing, /cancelled/i);
+  await started;
+  const stopping = service.cancelUpdate();
+  await new Promise(done => setTimeout(done, 10));
+  assert.equal(service.state().activity?.cancelling, true);
+  releaseCleanup(); await stopping; await rejected;
+  assert.deepEqual(cancelled, [jobId]); assert.deepEqual(library.state.active, before);
+  assert.equal(service.state().activity, undefined);assert.equal(service.state().pluginBatchReview, undefined);
+  assert.ok(service.state().pluginProgress?.every(item => item.status === 'cancelled'));
+});
+
+test('an update build remains cancellable after restart without cancelling unrelated plugin work', async t => {
+  const jobId = '10000000-0000-4000-8000-000000000002', unrelated = '10000000-0000-4000-8000-000000000003';
+  let library!: PluginLibraryState;
+  const cancelled: string[] = [];
+  const commands: UpdateDependencies['command'] = async command => {
+    if (command.kind === 'select') { library.jobs = [{ id: jobId, kind: 'select', status: 'running', acceptedAt: '', updatedAt: '', progress: { id: jobId, phase: 'checking', at: '' } }, { id: unrelated, kind: 'select', status: 'running', acceptedAt: '', updatedAt: '' }]; return { operationId: jobId }; }
+    if (command.kind === 'cancel-job') { cancelled.push(command.jobId); library.jobs!.find(item => item.id === command.jobId)!.status = 'cancelled'; }
+    return {};
+  };
+  const fixture = await updater(t, { command: commands }); library = fixture.library;
+  library.installed.push({ ...structuredClone(library.installed[0]!), reference: { ...library.installed[0]!.reference, version: '1.1.0', digest: 'b'.repeat(64) }, receipt: { format: 1, package: { ...library.installed[0]!.reference, version: '1.1.0', digest: 'b'.repeat(64) }, manifestDigest: 'b'.repeat(64), origin: { kind: 'catalog', catalog: officialPluginCatalog, artifact: 'https://example.test/plugin', digest: sha256 }, acquiredAt: '' } });
+  await fixture.service.check(); const review = await fixture.service.preparePlugin(fixture.service.state().plugins[0]!.id);
+  await fixture.service.applyPlugin(review.id); assert.equal(fixture.service.state().pluginOperations?.length, 1);
+  fixture.service.close();
+  const restarted = new UpdateService({ version: '0.16.3', directory: fixture.directory, library: async () => structuredClone(library), catalog: async () => ({ format: 1, id: 'test', packages: [] }), command: commands, publish: () => undefined, launch: async () => assert.fail('No installer launch') });
+  t.after(() => restarted.close()); await restarted.initialize();
+  const operation = restarted.state().pluginOperations![0]!; assert.ok(operation);
+  library.host.id = 'changed-host'; await assert.rejects(restarted.cancelUpdate(operation.id), /original update host/); assert.equal(cancelled.length, 0);
+  library.host.id = 'first-host'; await restarted.cancelUpdate(operation.id);
+  assert.deepEqual(cancelled, [jobId]); assert.equal(library.jobs!.find(item => item.id === unrelated)!.status, 'running'); assert.equal(restarted.state().pluginOperations?.length, 0);
+  assert.equal(library.state.active.packages[0]!.package.version, '1.0.0');
+});
 test('automatic checks discover metadata; explicit download and access review precede plugin selection', async t => {
   const { service, commands, seen } = await updater(t);
   const state = await service.check(); assert.equal(state.plugins.length, 1); assert.equal(state.ada?.version, '0.16.4');

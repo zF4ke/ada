@@ -101,6 +101,10 @@ export class KnowledgeSearch {
     if (!request || typeof request.text !== 'string' || request.text.length > 64_000 || request.directIds && (!Array.isArray(request.directIds) || request.directIds.some(id => typeof id !== 'string'))) invalid('Invalid knowledge query.');
     if (request.hydrationBudgetBytes !== undefined && (!Number.isSafeInteger(request.hydrationBudgetBytes) || request.hydrationBudgetBytes < 0 || request.hydrationBudgetBytes > 32_000_000)) invalid('Invalid knowledge hydration budget.');
     if (request.maximumHydratedRecords !== undefined && (!Number.isSafeInteger(request.maximumHydratedRecords) || request.maximumHydratedRecords < 0 || request.maximumHydratedRecords > 512)) invalid('Invalid knowledge hydration count.');
+    for (const value of [request.capturedAfter, request.capturedBefore]) if (value !== undefined && (typeof value !== 'string' || !Number.isFinite(Date.parse(value)))) invalid('Invalid capture-time bound.');
+    const capturedAfter = request.capturedAfter === undefined ? null : new Date(request.capturedAfter).toISOString();
+    const capturedBefore = request.capturedBefore === undefined ? null : new Date(request.capturedBefore).toISOString();
+    if (capturedAfter && capturedBefore && capturedAfter >= capturedBefore) invalid('The capture-time window must have a positive duration.');
     const policy = { ...(request.policy ?? retrievalPolicy), maximumRepresentativesPerLineage: request.policy?.maximumRepresentativesPerLineage ?? retrievalWorkingPolicy.maximumRepresentativesPerLineage };
     if (!policy.version || [policy.lexical, policy.semantic, policy.experiences, policy.related, policy.rankOffset].some(value => !Number.isSafeInteger(value) || value < 1 || value > 10_000)) invalid('Invalid retrieval policy.');
     if (policy.expansion !== undefined && !['evidence', 'relationships', 'experiences'].includes(policy.expansion)) invalid('Invalid retrieval expansion.');
@@ -140,9 +144,15 @@ export class KnowledgeSearch {
       // Quote tokens independently: owner text is never executable FTS syntax.
       const tokens = [...new Set(request.text.match(/[\p{L}\p{N}\p{M}_]+/gu) ?? [])];
       const expression = tokens.map(token => `"${token.replaceAll('"', '""')}"`).join(' OR ');
+      // Candidate dates constrain discovery, never the evidence/qualification closure.
+      const captureFilter = ` AND (@capturedAfter IS NULL OR (SELECT min(recorded_at) FROM knowledge_revision WHERE record_id=e.recordId)>=@capturedAfter)
+        AND (@capturedBefore IS NULL OR (SELECT min(recorded_at) FROM knowledge_revision WHERE record_id=e.recordId)<@capturedBefore)`;
       const lexical = expression ? this.statements.prepare(`WITH eligible AS (${referenceEligibility})
         SELECT e.recordId,e.revisionId,e.kind FROM knowledge_fts JOIN eligible e ON e.revisionId=knowledge_fts.revision_id
-        WHERE knowledge_fts MATCH @expression ORDER BY bm25(knowledge_fts),e.recordId`).all({ ...filters, expression }) as (Ref & { kind: string })[] : [];
+        WHERE knowledge_fts MATCH @expression ${captureFilter} ORDER BY bm25(knowledge_fts),e.recordId`).all({ ...filters, expression, capturedAfter, capturedBefore }) as (Ref & { kind: string })[] : capturedAfter || capturedBefore ?
+        this.statements.prepare(`WITH eligible AS (${referenceEligibility}) SELECT e.recordId,e.revisionId,e.kind FROM eligible e
+          WHERE 1 ${captureFilter} ORDER BY (SELECT min(recorded_at) FROM knowledge_revision WHERE record_id=e.recordId) DESC,e.recordId`)
+          .all({ ...filters, capturedAfter, capturedBefore }) as (Ref & { kind: string })[] : [];
       const lineageKeys = new Map<string, string>();
       const lineageKey = (ref: Ref) => {
         let key = lineageKeys.get(ref.revisionId);
@@ -184,11 +194,11 @@ export class KnowledgeSearch {
           const sql = space.segmented ? `WITH eligible AS MATERIALIZED (${eligible}) SELECT e.recordId,e.revisionId,e.kind,min(vec_distance_cosine(v.vector,@query)) AS distance
             FROM eligible e JOIN knowledge_search_record s ON s.revision_id=e.revisionId JOIN knowledge_segment v ON v.revision_id=e.revisionId
             JOIN knowledge_segment_projection p ON p.generation=v.generation AND p.revision_id=v.revision_id
-            WHERE v.generation=@generation AND p.input_hash=s.input_hash AND v.vector IS NOT NULL GROUP BY e.recordId,e.revisionId ORDER BY distance,e.recordId` :
+            WHERE v.generation=@generation AND p.input_hash=s.input_hash AND v.vector IS NOT NULL ${captureFilter} GROUP BY e.recordId,e.revisionId ORDER BY distance,e.recordId` :
             `WITH eligible AS MATERIALIZED (${eligible}) SELECT e.recordId,e.revisionId,e.kind,vec_distance_cosine(v.vector,@query) AS distance
             FROM eligible e JOIN knowledge_search_record s ON s.revision_id=e.revisionId JOIN knowledge_vector v ON v.revision_id=e.revisionId
-            WHERE v.generation=@generation AND v.input_hash=s.input_hash ORDER BY distance,e.recordId`;
-          const distances = this.statements.prepare(sql).all({ ...filters, query, generation: space.generation }) as (Ref & { kind: string; distance: number })[];
+            WHERE v.generation=@generation AND v.input_hash=s.input_hash ${captureFilter} ORDER BY distance,e.recordId`;
+          const distances = this.statements.prepare(sql).all({ ...filters, query, generation: space.generation, capturedAfter, capturedBefore }) as (Ref & { kind: string; distance: number })[];
           distances.filter(row => Number.isFinite(row.distance)).forEach((row, rank) => {
             const item = fused.get(row.recordId) ?? { recordId: row.recordId, revisionId: row.revisionId, kind: row.kind, score: 0 };
             item.score += 1 / (policy.rankOffset + rank + 1); fused.set(row.recordId, item);

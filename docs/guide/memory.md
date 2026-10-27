@@ -35,6 +35,10 @@ Ada starts with a bounded search for the current question. When an answer has se
 
 Conversation replies and tasks use the same recall service. A later evidence request expands its receipt rather than repeating successful searches from scratch. The service deduplicates revisions and passages, shares successful query work and stops at limits for queries, candidates, hydrated bytes, estimated context tokens and elapsed time. A failed semantic lookup can leave lexical evidence available. An unavailable model server is never started to satisfy retrieval.
 
+Personal planning includes commitments retained from conversation, even outside recent messages. Ada checks later completion, cancellation and changed dates. If a connected calendar is unavailable, it can still report obligations supported by retained notes.
+
+Without semantic search, Ada can try queries in the languages of your notes and browse a bounded capture-time window regardless of wording. Capture time is separate from a commitment's deadline; older outstanding items still need an all-age search.
+
 Detailed recall receipts stay retained. Model context uses grouped evidence gaps and bounded reference previews, keeping the unresolved counts visible without filling the conversation with the entire audit.
 
 Choose **Memory used** beside an answer to inspect the evidence receipt. It distinguishes retrieved material, material delivered to the model, exact passages inspected and evidence the answer recorded as used. Finding a record does not prove the model read it. The receipt also shows missing evidence, changed revisions, search coverage and limits. A bounded search is not a complete audit of everything you have ever said.

@@ -4,7 +4,7 @@ Keep Ada's retained data. A failed connection is not a reason to delete its data
 
 ## Check for updates
 
-Open **Recovery > Updates**. Ada checks release metadata after startup and every six hours. **Check automatically** turns those checks off or on. Stable releases are the default; enable **Include experimental releases** to see experimental builds too. **Check now** runs a check immediately.
+Open **Recovery > Updates**. Ada checks release metadata after startup and every six hours. **Check automatically** turns those checks off or on. Stable releases are the default; enable **Include experimental releases** to see experimental builds too. **Check now** runs a check immediately. Choose **Cancel check** to stop it.
 
 Server-only installations have the same update controls under **Ada Server > Recovery**.
 
@@ -17,6 +17,8 @@ Private Ada releases use your existing GitHub CLI sign-in on this PC. If access 
 Matching desktop and local server parts appear in one plugin row. The Recovery count follows those rows. Themes appear only for the desktop library.
 
 Choose **Update all** to download the available plugin updates for one review, or **Download and review** beside a single plugin. Each plugin shows its transfer progress. Read the requested access and connected sites, then choose **Apply updates**. A disabled plugin stays disabled. Each library receives one combined selection. Follow preparation and any **Review and apply** action in **Settings > Plugins**. The working version stays active while a required build runs. Superseded installed versions are removed after replacement succeeds. Ada's application update keeps its separate Setup review.
+
+Use **Cancel update** in Recovery to stop a plugin download or its checks/build. Ada waits for cleanup and keeps the working selection. The control stays available after changing tabs or restarting. Cancelling does not undo an update that has already applied.
 
 Automatic plugin discovery covers installed catalog packages and bundled packages in the official catalog. Git, folder and archive installations keep their manual **Update** action in Plugins. A failed check appears in Recovery with **Check now** available for retry.
 

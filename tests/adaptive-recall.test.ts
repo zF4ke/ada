@@ -71,6 +71,30 @@ test('batched facets recover old multi-session evidence, alternative names and c
   assert.ok(result.recall!.facets.every(item => item.status === 'unresolved'), 'Ranking cannot declare a facet supported.');
 }));
 
+test('capture windows find older Portuguese commitments without semantic search and retain later corrections', async () => fixture(async (store, recall, _adapter, path) => {
+  const original = source(store, 'Na sexta tenho de entregar a maquete ao atelier antes das 17h.', '2026-10-02T08:00:00Z');
+  const plan = store.knowledge.commit(batch([statement(original, 'O dono deve entregar a maquete na sexta-feira, 30 de outubro, antes das 17h.')]))[0]!;
+  for (let index = 0; index < 40; index++) source(store, `Unrelated discussion of garden sensor ${index}.`, '2026-10-20T10:00:00Z');
+  const completed = source(store, 'Já entreguei a maquete. Não está pendente.', '2026-10-26T12:00:00Z');
+  const correction = store.knowledge.commit(batch([statement(completed, 'A entrega da maquete foi concluída.', [{ role: 'qualifies', ...ref(plan) }])]))[0]!;
+  const db = new Database(path);
+  try {
+    db.prepare('UPDATE knowledge_revision SET recorded_at=? WHERE record_id IN (?,?)').run('2026-10-02T08:00:00.000Z', original.recordId, plan.recordId);
+    db.prepare('UPDATE knowledge_revision SET recorded_at=? WHERE record_id IN (?,?)').run('2026-10-26T12:00:00.000Z', completed.recordId, correction.recordId);
+  } finally { db.close(); }
+  const result = await recall.prepare({ question: 'What must I do on Friday?', scope: {}, facets: [
+    { id: 'earlier-notes', query: '', capturedAfter: '2026-10-02T00:00:00Z', capturedBefore: '2026-10-03T00:00:00Z' },
+    { id: 'commitments', query: 'entregar maquete', aliases: ['atelier sexta'] },
+  ] }, signal());
+  const ids = new Set(result.recall!.evidence.map(item => item.recordId));
+  for (const item of [original, plan, completed, correction]) assert.ok(ids.has(item.recordId), 'The note and later completion must be available together.');
+  assert.equal(result.recall!.coverage.embedded, 0);
+  assert.equal(result.recall!.facets[0]!.capturedAfter, '2026-10-02T00:00:00Z');
+  assert.ok(result.recall!.evidence.find(item => item.recordId === correction.recordId)!.requiredBy.includes(plan.recordId));
+  await assert.rejects(recall.prepare({ question: 'Invalid range', scope: {}, facets: [{ id: 'bad', query: '', capturedAfter: 'bad' }] }, signal()), /capture-time/);
+  await assert.rejects(recall.prepare({ question: 'Reversed range', scope: {}, facets: [{ id: 'bad', query: '', capturedAfter: '2026-10-03', capturedBefore: '2026-10-02' }] }, signal()), /positive duration/);
+}));
+
 test('receipts distinguish retrieval, inspection and actor-declared use and reject foreign evidence', async () => fixture(async (store, recall) => {
   const original = source(store, 'The Lisbon fixture key is violet.');
   const result = await recall.prepare({ question: 'Lisbon fixture key', scope: {} }, signal());

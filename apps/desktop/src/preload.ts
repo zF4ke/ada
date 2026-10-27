@@ -18,6 +18,7 @@ const bridge: DesktopBridge = {
   configureUpdates: settings => invokeRequest('ada:updates-configure', settings),
   downloadAdaUpdate: () => invokeRequest('ada:updates-download'),
   cancelAdaUpdate: () => invokeRequest('ada:updates-cancel-download'),
+  cancelUpdate: id => invokeRequest('ada:updates-cancel', id),
   openAdaUpdate: () => invokeRequest('ada:updates-open'),
   preparePluginUpdate: id => invokeRequest('ada:updates-plugin-prepare', id),
   applyPluginUpdate: id => invokeRequest('ada:updates-plugin-apply', id),
