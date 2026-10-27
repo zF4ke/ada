@@ -2,7 +2,7 @@ export {};
 
 declare global {
   interface Window { adaSetup: {
-    components(): Promise<{ installed: boolean; components: { client: boolean; server: boolean }; sourceReview: { integrated: boolean } }>;
+    components(): Promise<{ installed: boolean; components: { client: boolean; server: boolean }; sourceReview: import('./source-preservation.ts').SourceUpdateReview }>;
     merge(): Promise<{ ok: boolean; error?: string; commandId?: string; configured?: boolean }>;
     mergeStatus(): Promise<{ ok: boolean; error?: string; task?: import('../../../../packages/protocol/src/work.ts').Task; progress?: import('../../../../packages/protocol/src/work.ts').TaskProgress }>;
     mergeOpen(): Promise<{ ok: boolean; error?: string }>; mergeStop(): Promise<void>;
@@ -120,10 +120,18 @@ window.adaSetup.onMergeProgress(value => {
 const modes = [...document.querySelectorAll<HTMLInputElement>('input[name="source-mode"]')];
 const selectedMode = () => modes.find(input => input.checked)?.value === 'replace' ? 'replace' as const : 'preserve' as const;
 let approvedMode: 'preserve' | 'replace' = 'preserve';
+let includedUpdates: (import('./plugin-preservation.ts').BundledPluginUpdate & { namespace: import('./plugin-preservation.ts').PluginNamespace })[] = [];
 function updateAction() {
   button.disabled = componentState !== 'ready' || !client.checked && !server.checked;
   button.textContent = !integrated && approvedMode !== 'replace' ? 'Review update' : 'Install Ada';
   document.querySelector<HTMLElement>('#merge-help')!.hidden = integrated || selectedMode() === 'replace';
+  const included = includedUpdates.filter(update => (update.namespace === 'plugins' ? server : client).checked);
+  document.querySelector<HTMLElement>('#bundled-update-list')!.replaceChildren(...included.map(update => {
+    const row = document.createElement('li');
+    row.textContent = `${update.name}: ${update.from.version} to ${update.to.version} (${update.namespace === 'plugins' ? 'server' : 'client'})`;
+    return row;
+  }));
+  document.querySelector<HTMLElement>('#bundled-updates')!.hidden = !included.length || approvedMode === 'replace';
 }
 async function loadComponents() {
   componentState = 'loading';
@@ -134,6 +142,7 @@ async function loadComponents() {
   try {
     const value = await window.adaSetup.components();
     integrated = value.sourceReview.integrated;
+    includedUpdates = value.sourceReview.plugins?.namespaces.flatMap(item => (item.bundledUpdates ?? []).map(update => ({ ...update, namespace: item.namespace }))) ?? [];
     document.querySelector<HTMLElement>('#review-notice')!.hidden = integrated;
     client.checked = value.components.client; server.checked = value.components.server;
     document.querySelector('#component-heading')!.textContent = value.installed ? 'Choose what to update' : 'Choose what to install';

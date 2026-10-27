@@ -1,5 +1,12 @@
 @import '../renderer/design-system/tokens.css';
 @import '../renderer/design-system/switch.css';
+.bundled-updates{font-size:var(--text-body-size);font-weight:var(--font-weight-reading);line-height:1.55;color:var(--text-body);margin:20px 0 0;text-align:left}
+.bundled-updates h2{font-size:inherit;font-weight:var(--font-weight-control);margin:0 0 8px}
+.bundled-updates ul{margin:0;padding-left:20px}
+.bundled-updates p{margin:8px 0 0;color:var(--text-muted)}
+.setup-content:has(#bundled-updates:not([hidden])){overflow-y:auto;align-items:stretch;padding:0 4px}
+.setup-content:has(#bundled-updates:not([hidden])) .mark-wrap{width:48px;height:48px;align-self:center}
+.setup-content:has(#bundled-updates:not([hidden])) .description{display:none}
 :root{font-family:"Segoe UI Variable","Segoe UI",sans-serif;color:#eef8f5;background:#08090a;font-synthesis:none;font-size:var(--text-body-size);font-weight:var(--font-weight-body)}
 *{box-sizing:border-box}
 body{margin:0;height:100vh;overflow:hidden;background:linear-gradient(145deg,#050607 2%,#090e0f 60%,#091313);position:relative}

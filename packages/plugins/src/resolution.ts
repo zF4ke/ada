@@ -2,8 +2,8 @@ import type { BuildComposition, PluginInstalled, PluginRef, PluginResolution, Pl
 import { canonical, digest, samePlugin } from './identity.ts';
 import { satisfies } from './semver.ts';
 
-export function resolvePlugins(selection: PluginSelection[], installed: PluginInstalled[], adaVersion: string, availableCompiledRefs: PluginRef[] = [], reservedToolNames: readonly string[] = []): PluginResolution {
-  const all = new Set<string>(), selected = new Map<string, PluginInstalled>();
+export function resolvePlugins(selection: PluginSelection[], installed: Pick<PluginInstalled, 'reference' | 'manifest' | 'integrity'>[], adaVersion: string, availableCompiledRefs: PluginRef[] = [], reservedToolNames: readonly string[] = []): PluginResolution {
+  const all = new Set<string>(), selected = new Map<string, Pick<PluginInstalled, 'reference' | 'manifest' | 'integrity'>>();
   for (const item of selection) {
     if (all.has(item.package.id)) throw new Error('Only one version of a plugin ID may be selected.'); all.add(item.package.id);
     const record = installed.find(candidate => samePlugin(candidate.reference, item.package)); if (!record) throw new Error(`Plugin ${item.package.id} is not installed at the selected digest.`);

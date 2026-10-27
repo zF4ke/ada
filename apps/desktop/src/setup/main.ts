@@ -146,7 +146,7 @@ export async function openSetup() {
       await mergeRunner.stop();
       if(preparedPlugin?.namespace==='desktop-plugins'&&(!updates?.client||updates.server))throw new Error('This prepared desktop composition can update only this PC client. It cannot administer a connected server.');
       const result = await installAda(source, data, (percent, label) => view.webContents.send('setup:progress', { percent, label }), updates,
-        mode === 'replace' ? { mode, reviewed: sourceReview } : { mode, ...(preparedPlugin ? { prepared: preparedPlugin } : {}) });
+        mode === 'replace' ? { mode, reviewed: sourceReview } : { mode, reviewed: sourceReview, ...(preparedPlugin ? { prepared: preparedPlugin } : {}) });
       target = result.target;
       components = result.components;
       if (process.env.ADA_SETUP_TEST !== '1' || !process.env.ADA_SETUP_DATA_DIR) {

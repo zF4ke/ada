@@ -12,7 +12,7 @@ export type SourceUpdateReview = {
   integrated: boolean;
   releases: { folder: string; reference: ReleaseReference; sourceCommit: string; integrated: boolean }[];
 };
-export type SourceUpdateChoice = { mode: 'preserve';prepared?:PreparedPluginInstall } | { mode: 'replace'; reviewed: SourceUpdateReview };
+export type SourceUpdateChoice = { mode: 'preserve';prepared?:PreparedPluginInstall; reviewed?: SourceUpdateReview } | { mode: 'replace'; reviewed: SourceUpdateReview };
 class SourceCompatibilityError extends Error {}
 const commit = (value: unknown): value is string => typeof value === 'string' && /^[a-f0-9]{40}(?:[a-f0-9]{24})?$/.test(value);
 const rebuild = 'Merge or cherry-pick Ada\'s newly adopted source, validate the combined changes, and rebuild this installer. Your installed release and data were preserved.';
@@ -60,6 +60,12 @@ export async function inspectSourceUpdate(source: string, data: string,prepared?
 /** Repeat the review after shutdown. Replacement consent covers only those exact sealed releases. */
 export async function requirePreservedSource(source: string, data: string, choice: SourceUpdateChoice = { mode: 'preserve' }): Promise<void> {
   const current = await inspectSourceUpdate(source, data,choice.mode==='preserve'?choice.prepared:undefined);
+  if (choice.mode === 'preserve') {
+    const hasUpdates = current.plugins?.namespaces.some(item => item.bundledUpdates?.length);
+    if ((hasUpdates || choice.reviewed) && (!choice.reviewed || JSON.stringify(choice.reviewed) !== JSON.stringify(current))) {
+      throw new Error('The reviewed bundled updates or source selection changed. Review Setup again before installing. Your working version was preserved.');
+    }
+  }
   if (choice.mode === 'replace') {
     if (!choice.reviewed || JSON.stringify(choice.reviewed) !== JSON.stringify(current)) {
       throw new Error('The installed source or installer changed. Review the update choices again before replacing your changes. Your installed release and data were preserved.');

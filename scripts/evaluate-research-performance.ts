@@ -34,7 +34,7 @@ async function main(){
  const spans:{name:string;startedMs:number;elapsedMs:number}[]=[];const began=performance.now();
  const persistence=new Proxy(actual,{get(target,key){const value=Reflect.get(target,key);if(typeof value!=='function')return value;return(...args:unknown[])=>{const started=performance.now();const result:any=Reflect.apply(value,target,args);return result&&typeof result.then==='function'?result.finally(()=>spans.push({name:String(key)+(['work','context','recall','search'].includes(String(key))?'.'+args[0]:''),startedMs:started-began,elapsedMs:performance.now()-started})):result;};}});
  const models=new ModelService(persistence,directory);
- const inputDiagnostics:{at:string;contextLength:number|null;requestBytes:number;sourceReceipts:{bytes:number;sourceCount:number;visibleCharacters:number;preview:boolean}[]}[]=[];
+ const inputDiagnostics:{at:string;observedContextLengthAtInvoke:number|null;requestBytes:number;sourceReceipts:{bytes:number;sourceCount:number;visibleCharacters:number;preview:boolean}[]}[]=[];
  const invoke=models.invoke.bind(models);
  models.invoke=async(...args:Parameters<ModelService['invoke']>)=>{
   const request=args[0] as {model:string;messages?:{role:string;content:unknown}[]},limits=await models.contextLimits(request.model);
@@ -43,7 +43,7 @@ async function main(){
    try{const value=JSON.parse(message.content),result=value.result;if(Array.isArray(result?.sources))sourceReceipts.push({bytes:Buffer.byteLength(message.content),sourceCount:result.sources.length,
     visibleCharacters:result.sources.reduce((total:number,source:any)=>total+(typeof source.text==='string'?source.text.length:0)+(Array.isArray(source.matches)?source.matches.reduce((sum:number,match:any)=>sum+(typeof match.text==='string'?match.text.length:0),0):0),0),preview:result.sourcePreview===true});}catch{}
   }
-  inputDiagnostics.push({at:new Date().toISOString(),contextLength:limits?.contextLength??null,requestBytes:Buffer.byteLength(JSON.stringify(request)),sourceReceipts});
+  inputDiagnostics.push({at:new Date().toISOString(),observedContextLengthAtInvoke:limits?.contextLength??null,requestBytes:Buffer.byteLength(JSON.stringify(request)),sourceReceipts});
   return invoke(...args);
  };
  const tools=new LocalTools(directory,new WindowsProcess(resolve('dist/server/AdaJob.exe')),new BrowserTools(async()=>chromium.launch({channel:'msedge',headless:true})));

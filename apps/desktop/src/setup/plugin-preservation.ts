@@ -1,10 +1,11 @@
 import { readFile, rm, lstat } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import type { BuildComposition, PluginState, RuntimePluginSelection, PluginSelection } from '../../../../packages/protocol/src/plugins.ts';
+import type { BuildComposition, PluginState, RuntimePluginSelection, PluginSelection, PluginRef, PluginManifest } from '../../../../packages/protocol/src/plugins.ts';
 import { PluginSelections, committedPluginSelection } from '../../../../packages/plugins/src/state.ts';
 import { PluginPackages } from '../../../../packages/plugins/src/acquisition.ts';
 import { canonical, samePlugin, digest, packagePath } from '../../../../packages/plugins/src/identity.ts';
-import { satisfies } from '../../../../packages/plugins/src/semver.ts';
+import { satisfies, compareVersions } from '../../../../packages/plugins/src/semver.ts';
+import { resolvePlugins } from '../../../../packages/plugins/src/resolution.ts';
 import { EnginePackages } from '../../../server/src/self-change/engine-packages.ts';
 import { verifyComposition } from '../../../server/src/self-change/plugin-composition.ts';
 import type { Components } from '../installation.ts';
@@ -17,8 +18,9 @@ import { requirePluginStateCompatibility, requirePluginSelectionStateCompatibili
 
 export type PluginNamespace = 'plugins' | 'desktop-plugins';
 export type PreparedPluginInstall = { namespace: PluginNamespace; pendingId: string; generation: number };
+export type BundledPluginUpdate = { name: string; from: PluginRef; to: PluginRef; fromRelease: string; source: { kind: 'bundled'; release: string } };
 type Artifact = { build?: { sourceHash?: string; version?: string }; composition?: BuildComposition; availableCompiledRefs?: import('../../../../packages/protocol/src/plugins.ts').PluginRef[] };
-export type PluginPreservationReview = { namespaces: { namespace: PluginNamespace; existed?: boolean; initialPackages?:PluginSelection[]; state: PluginState; compatible: boolean; reasons: string[] }[];
+export type PluginPreservationReview = { namespaces: { namespace: PluginNamespace; existed?: boolean; initialPackages?:PluginSelection[]; bundledUpdates?: BundledPluginUpdate[]; state: PluginState; compatible: boolean; reasons: string[] }[];
   server: { sourceHash: string | null; compositionDigest: string | null }; desktop: { sourceHash: string | null; compositionDigest: string | null } };
 
 async function artifact(path: string): Promise<Artifact> {
@@ -35,9 +37,20 @@ async function bundledPackages(source:string,data:string,release:string) {
     if(digest(canonical(contents.manifest))!==entry.digest)throw new Error('The installer bundled plugin bytes changed.');
     const compiledOnly=metadata.composition?.compiledInputs?.some(ref=>ref.id===contents.manifest.id&&ref.version===contents.manifest.version&&ref.digest===entry.digest)??false;
     if(![undefined,'compiled-only'].includes(entry.role)||compiledOnly!==(entry.role==='compiled-only'))throw new Error('The installer bundled plugin role differs from its sealed composition.');
-    result.push({...contents,enabled:entry.role!=='compiled-only'&&contents.manifest.hosts.includes('server')&&(entry.defaultEnabled===true||entry.migrationDefault===true||contents.manifest.enabledByDefault===true),reference:{id:contents.manifest.id,version:contents.manifest.version,digest:entry.digest}});
+    result.push({...contents,role:entry.role,enabled:entry.role!=='compiled-only'&&contents.manifest.hosts.includes('server')&&(entry.defaultEnabled===true||entry.migrationDefault===true||contents.manifest.enabledByDefault===true),reference:{id:contents.manifest.id,version:contents.manifest.version,digest:entry.digest}});
   }
   return result;
+}
+
+const declaredAccess = (manifest: PluginManifest) => canonical({ grants: [...manifest.grants].sort(), hosts: [...manifest.hosts].sort(),
+  network: manifest.network, externalLinks: manifest.externalLinks, importNamespaces: manifest.importNamespaces, credentials: manifest.credentials });
+
+/** An update changes only a selected immutable package reference, never owner permissions. */
+function updatedPackages(item: PluginPreservationReview['namespaces'][number]): PluginSelection[] {
+  return item.state.active.packages.map(selection => {
+    const update = item.bundledUpdates?.find(update => samePlugin(update.from, selection.package));
+    return update ? { ...selection, package: update.to } : selection;
+  });
 }
 export async function reviewPreparedPluginBuild(data: string, namespace: PluginNamespace, pendingId: string, generation: number) {
   if (!['plugins', 'desktop-plugins'].includes(namespace) || !/^[a-f0-9-]{36}$/i.test(pendingId) || !Number.isSafeInteger(generation) || generation < 0) throw new Error('Invalid prepared plugin review identity.');
@@ -71,15 +84,40 @@ export async function inspectPluginPreservation(source: string, data: string, pr
       if (state.pending?.prepared?.compositionDigest !== target.composition?.digest) reasons.push('This payload differs from the reviewed plugin composition.');
     } else if (state.pending) reasons.push('Finish or cancel the pending plugin composition before installing a different release.');
     if (target.composition) verifyComposition(target.composition);
-    const packages = new PluginPackages(data, { namespace });
-    for (const selection of desired ?? []) if (selection.enabled) {
+    const packages = new PluginPackages(data, { namespace }), bundledUpdates: BundledPluginUpdate[] = [];
+    let incoming: Awaited<ReturnType<typeof bundledPackages>> | undefined;
+    const installedPackages = [];
+    for (const selection of desired ?? []) {
       const installed = await packages.inspect(selection.package);
-      try { await requirePluginStateCompatibility(data, namespace, installed.manifest); } catch (error) { reasons.push((error as Error).message); }
-      if (!target.composition || !target.build?.version || !satisfies(target.build.version, installed.manifest.engines.ada) || !satisfies('1.0.0', installed.manifest.engines.pluginApi)) reasons.push(`${selection.package.id} is incompatible with this release.`);
-      if (installed.manifest.contributes.patches?.length && !target.composition?.packages.some(ref => samePlugin(ref, selection.package))) reasons.push(`${selection.package.id} source patches need an evaluated recomposition.`);
-      if ((installed.manifest.entries?.desktop || installed.manifest.contributes.views?.some(view => view.kind === 'compiled')) && !target.availableCompiledRefs?.some(ref => samePlugin(ref, selection.package))) reasons.push(`${selection.package.id} compiled views are absent from this release.`);
+      let manifest = installed.manifest, reference = installed.reference;
+      if (!prepared && !state.pending && installed.receipt.origin.kind === 'bundled' && !installed.receipt.removedAt &&
+          !installed.manifest.contributes.patches?.length && installed.manifest.hosts.includes(namespace === 'plugins' ? 'server' : 'desktop')) {
+        incoming ??= await bundledPackages(source, data, target.build?.sourceHash ?? '');
+        const candidates = incoming.filter(entry => entry.role !== 'compiled-only' && entry.reference.id === selection.package.id && compareVersions(entry.reference.version, selection.package.version) > 0);
+        if (candidates.length > 1) reasons.push(`${selection.package.id} has ambiguous bundled updates.`);
+        const replacement = candidates.length === 1 ? candidates[0] : undefined;
+        if (replacement && target.composition?.packages.some(ref => samePlugin(ref, replacement.reference)) &&
+            !replacement.manifest.contributes.patches?.length && declaredAccess(installed.manifest) === declaredAccess(replacement.manifest) &&
+            target.build?.version && satisfies(target.build.version, replacement.manifest.engines.ada) && satisfies('1.0.0', replacement.manifest.engines.pluginApi)) {
+          await requirePluginStateCompatibility(data, namespace, replacement.manifest);
+          bundledUpdates.push({ name: replacement.manifest.name, from: selection.package, to: replacement.reference,
+            fromRelease: installed.receipt.origin.release, source: { kind: 'bundled', release: target.build!.sourceHash! } });
+          manifest = replacement.manifest; reference = replacement.reference;
+        }
+      }
+      installedPackages.push({ reference, manifest, integrity: installed.integrity });
+      if (!selection.enabled) continue;
+      try { await requirePluginStateCompatibility(data, namespace, manifest); } catch (error) { reasons.push((error as Error).message); }
+      if (!target.composition || !target.build?.version || !satisfies(target.build.version, manifest.engines.ada) || !satisfies('1.0.0', manifest.engines.pluginApi)) reasons.push(`${selection.package.id} is incompatible with this release.`);
+      if (manifest.contributes.patches?.length && !target.composition?.packages.some(ref => samePlugin(ref, reference))) reasons.push(`${selection.package.id} source patches need an evaluated recomposition.`);
+      if ((manifest.entries?.desktop || manifest.contributes.views?.some(view => view.kind === 'compiled')) && !target.availableCompiledRefs?.some(ref => samePlugin(ref, reference))) reasons.push(`${selection.package.id} compiled views are absent from this release.`);
     }
-    namespaces.push({ namespace, existed:!!stateFile, ...(!stateFile?{initialPackages}:{}), state, compatible: !reasons.length, reasons });
+    const item = { namespace, existed:!!stateFile, ...(!stateFile?{initialPackages}:{}), ...(bundledUpdates.length ? { bundledUpdates } : {}), state, compatible: !reasons.length, reasons };
+    if (bundledUpdates.length) {
+      try { resolvePlugins(updatedPackages(item), installedPackages, target.build?.version ?? '', target.availableCompiledRefs); }
+      catch (error) { reasons.push((error as Error).message); item.compatible = false; }
+    }
+    namespaces.push(item);
   }
   if (!namespaces.length) return;
   return { namespaces, server: { sourceHash: server.build?.sourceHash ?? null, compositionDigest: server.composition?.digest ?? null }, desktop: { sourceHash: desktop.build?.sourceHash ?? null, compositionDigest: desktop.composition?.digest ?? null } };
@@ -93,9 +131,9 @@ export async function requirePluginPreservation(source: string, data: string, be
   if(verifyRetainedClient&&updates.server&&!updates.client&&(await lstat(join(data,'app/Ada.exe')).catch(()=>null))?.isFile()&&(await readInstallation(data)).components.client){
     const effective=await retainedClient(data,join(data,'app'),(await new EngineState(data).selection())?.current??null,(await new RuntimeReleases(data).selection())?.current??null);
     const retained=await artifact(join(effective.overlay??join(effective.root,'resources/app'),'desktop.json')),server=current?.namespaces.find(item=>item.namespace==='plugins');
-    const prior=server?.existed===false?server.initialPackages:prepared?.namespace==='plugins'?server?.state.pending?.desired:server?.state.active.packages;
+    const prior=server?.existed===false?server.initialPackages:prepared?.namespace==='plugins'?server?.state.pending?.desired:server?updatedPackages(server):undefined;
     const desired=replace&&!server?.compatible&&prepared?.namespace!=='plugins'?prior?.map(item=>({...item,enabled:false})):prior,store=new PluginPackages(data);
-    const initial=server?.existed===false?await bundledPackages(source,data,current!.server.sourceHash??''):[];
+    const initial=server?.existed===false||server?.bundledUpdates?.length?await bundledPackages(source,data,current!.server.sourceHash??''):[];
     for(const selected of desired??[])if(selected.enabled){const installed=initial.find(item=>samePlugin(item.reference,selected.package))??await store.inspect(selected.package);if((installed.manifest.entries?.desktop||installed.manifest.contributes.views?.some(view=>view.kind==='compiled'))&&!retained.availableCompiledRefs?.some(ref=>samePlugin(ref,selected.package)))throw new Error(`Update this PC client too. Its retained renderer cannot display the exact compiled view for ${selected.package.id}. The current version remains selected.`);}
   }
   return current;
@@ -105,6 +143,19 @@ export async function requirePluginPreservation(source: string, data: string, be
 export async function commitPluginInstallation(source: string, data: string, review: PluginPreservationReview | undefined, updates: Components, prepared?: PreparedPluginInstall, replace = false, onCommit?:(namespace:PluginNamespace,state:PluginState)=>Promise<void>) {
   await requirePluginPreservation(source, data, review, updates, prepared, replace,false);
   const committed: { namespace: PluginNamespace; previous: RuntimePluginSelection; generation: number }[] = [];
+  // Publishing immutable bytes does not select them. Recheck both snapshots after staging.
+  for (const item of review?.namespaces ?? []) if (updates[item.namespace === 'plugins' ? 'server' : 'client'] && item.bundledUpdates?.length && item.compatible && !prepared) {
+    const target = item.namespace === 'plugins' ? review!.server : review!.desktop;
+    if (!target.sourceHash) throw new Error('The installer has no compatible plugin release identity.');
+    const packages = new PluginPackages(data, { namespace: item.namespace });
+    const incoming = await bundledPackages(source, data, target.sourceHash);
+    for (const update of item.bundledUpdates) {
+      const entry = incoming.find(entry => entry.role !== 'compiled-only' && samePlugin(entry.reference, update.to));
+      if (!entry) throw new Error('The reviewed bundled package is no longer in this installer.');
+      await packages.publish(entry.manifest, entry.files, update.source, new AbortController().signal);
+    }
+  }
+  await requirePluginPreservation(source, data, review, updates, prepared, replace, false);
   for (const item of review?.namespaces ?? []) if (updates[item.namespace === 'plugins' ? 'server' : 'client']) {
     const target = item.namespace === 'plugins' ? review!.server : review!.desktop;
     if (!target.sourceHash) throw new Error('The installer has no compatible plugin release identity.');
@@ -120,7 +171,9 @@ export async function commitPluginInstallation(source: string, data: string, rev
       ? await selections.commit(prepared.generation, prepared.pendingId, { releaseDigest: target.sourceHash, buildCompositionDigest: target.compositionDigest })
       : replace && !item.compatible
         ? await selections.restoreExact({ ...item.state.active, packages: item.state.active.packages.map(selection => ({ ...selection, enabled: false })), releaseDigest: target.sourceHash, buildCompositionDigest: target.compositionDigest }, item.state.active.generation)
-        : await selections.rebindRelease(item.state.active.generation, { releaseDigest: target.sourceHash, buildCompositionDigest: target.compositionDigest });
+        : item.bundledUpdates?.length
+          ? await selections.restoreIfExact(item.state, { ...item.state.active, packages: updatedPackages(item), releaseDigest: target.sourceHash, buildCompositionDigest: target.compositionDigest })
+          : await selections.rebindRelease(item.state.active.generation, { releaseDigest: target.sourceHash, buildCompositionDigest: target.compositionDigest }, item.state);
     committed.push({ namespace: item.namespace, previous: item.state.active, generation: next.active.generation });
     await onCommit?.(item.namespace,next);
   }
@@ -148,7 +201,7 @@ export async function rollbackPluginInstallation(data: string, review: PluginPre
     }
     if (canonical(current) === canonical(item.state)) continue;
     const packages = prepared?.namespace === item.namespace ? item.state.pending?.desired
-      : replace && !item.compatible ? item.state.active.packages.map(selection => ({ ...selection, enabled: false })) : item.state.active.packages;
+      : replace && !item.compatible ? item.state.active.packages.map(selection => ({ ...selection, enabled: false })) : updatedPackages(item);
     if (!packages) throw new Error('The original prepared package selection is missing from the recovery journal.');
     const release = { releaseDigest: target.sourceHash, buildCompositionDigest: target.compositionDigest };
     const expected = prepared?.namespace === item.namespace
