@@ -6,6 +6,8 @@ export function powershellCommand(script: string) {
     "$ErrorActionPreference = 'Stop'",
     "$ProgressPreference = 'SilentlyContinue'",
     '[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)',
+    // Windows PowerShell otherwise decodes BOMless files as ANSI. Explicit -Encoding still wins.
+    "$PSDefaultParameterValues['Get-Content:Encoding'] = 'utf8'",
   ];
   return {
     executable: join(process.env.SystemRoot ?? 'C:/Windows', 'System32/WindowsPowerShell/v1.0/powershell.exe'),
