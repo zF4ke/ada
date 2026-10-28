@@ -2,7 +2,6 @@ import type { ChatMessage, ToolSchema } from '../models/request.ts';
 import { conversationContextPolicy } from '../models/context-budget.ts';
 import { omittedHistoryEvidence, retainedTaskEvidence, taskToolGroups } from './tool-result-context.ts';
 import { previewSourceBatch } from './source-preview.ts';
-import { previewResearchReport } from './research-report-preview.ts';
 
 export const taskHistoryPolicy = {
   // Keep two complete native tool groups and a recent working set of result bodies.
@@ -83,11 +82,7 @@ export function omittedTaskReceipt(value: Record<string, unknown>, sourcePreview
   return receipt;
 }
 
-function previewReceipt(value: Record<string, unknown>, message: ChatMessage, maximumBytes = taskHistoryPolicy.maximumResultBytes, adapter?: string) {
-  if (adapter === 'research_web') {
-    const report = previewResearchReport(value, message, maximumBytes);
-    if (report) return report;
-  }
+function previewReceipt(value: Record<string, unknown>, message: ChatMessage, maximumBytes = taskHistoryPolicy.maximumResultBytes) {
   let receipt = omittedTaskReceipt(value);
   if (!receipt) return undefined;
   const result = object(value.result);
@@ -148,7 +143,7 @@ export function projectTaskHistory<T extends { messages: ChatMessage[]; tools: T
     if (!receipt) continue;
     const originalBytes = bytes(message);
     if (originalBytes > taskHistoryPolicy.maximumResultBytes) {
-      const preview = previewReceipt(value, message, group.index >= groupCount - taskHistoryPolicy.recentNativeGroups ? taskHistoryPolicy.maximumResultBytes : 12 * 1024, group.name);
+      const preview = previewReceipt(value, message, group.index >= groupCount - taskHistoryPolicy.recentNativeGroups ? taskHistoryPolicy.maximumResultBytes : 12 * 1024);
       if (preview) {
         const projected = { ...message, content: JSON.stringify(preview) };
         messages[index] = projected; reclaimedBytes += originalBytes - bytes(projected);

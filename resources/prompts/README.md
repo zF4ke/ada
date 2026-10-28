@@ -11,7 +11,6 @@ Model instructions live in Markdown and are imported as text at build time. Rebu
 | Owner task | `work.md`, `identity.md`, `knowledge.md`, `memory-recall.md`, `writing.md` |
 | Automatic memory review | `memory-review.md`, `identity.md`, `knowledge.md`, `memory-recall.md`, `writing.md` |
 | Image inspection | `image-inspection.md`, `writing.md` |
-| Public web research read | `public-web.md`, `writing.md` |
 
 `writing.md` applies to all Ada-authored text on these paths, including replies, questions, summaries, review findings and messages to other people through task tools. It combines clear-writing preferences with context-sensitive voice guidance. Short ordinary replies and silence are valid; humor is responsive rather than a default performance. Required authorship disclosures remain intact. It is bundled directly; reading an installed unslop skill is not required for ordinary replies. Test requests and internal protocol probes have their own instructions. Following a prompt is model behavior, so inclusion alone does not prove compliance.
 
@@ -43,7 +42,6 @@ Owner-facing tool fields follow the same writing guidance. Review summaries expl
 - Shared writing guidance also describes Markdown in replies and delivered-file readers, so ordinary answers can stay in chat.
 - `codex-proposal.md` asks Codex for an Ada response and tool proposals without executing them in Codex.
 - `codex-continuation.md` guides task-scoped native Codex calls that wait for Ada's journaled execution results and continue in the same provider turn. Selected skill guidance is re-supplied from observed reads after a context handoff.
-- `public-web.md` limits the separate native web read to the admitted public question and identifies its answer as derived evidence.
 - `model-check.md` is the desktop connection-test request.
 - `opencode-cli-entry.md` tells the installed client to use Ada's full stdin transcript and tool catalogue; `opencode-cli-tools.md` describes Ada's client-side tool proposal format.
 - `tool-correction.md` guides a recorded retry after a rejected tool proposal.

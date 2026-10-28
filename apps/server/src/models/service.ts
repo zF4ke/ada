@@ -22,8 +22,6 @@ import { routeGeneration } from './generation-policy.ts';
 import { AttemptProgress } from './attempt-progress.ts';
 import { appendThinking } from './visible-thinking.ts';
 import { resolveRetainedImages } from './retained-images.ts';
-import { CodexPublicWeb, CodexPublicWebError, type ResearchWebRequest, type ResearchWebResult } from '../codex/public-web.ts';
-export type ResearchWebBinding = { model: string; effort: import('../../../../packages/protocol/src/models.ts').CodexEffort; serviceTier: 'default'; fingerprint: string };
 
 export { defaultConfiguration, validateConfiguration } from './configuration.ts';
 import { defaultConfiguration, validateConfiguration, retainLocalModelSettings } from './configuration.ts';
@@ -54,7 +52,7 @@ export class ModelService extends EventEmitter {
     void pending.then(() => this.preparing.delete(pending), () => this.preparing.delete(pending));
     return pending;
   }
-  constructor(private readonly persistence: Persistence, private readonly directory: string, readonly catalog = new ModelCatalog(), private readonly adapter = new OpenRouter(), credentials = new ModelCredentials(directory), zen?: { catalog: ZenCatalog; adapter: Zen; credentials: ModelCredentials }, cli?: OpenCodeCli, local = new LocalModels(), private readonly publicWeb: Pick<CodexPublicWeb, 'run'> = new CodexPublicWeb(directory)) {
+  constructor(private readonly persistence: Persistence, private readonly directory: string, readonly catalog = new ModelCatalog(), private readonly adapter = new OpenRouter(), credentials = new ModelCredentials(directory), zen?: { catalog: ZenCatalog; adapter: Zen; credentials: ModelCredentials }, cli?: OpenCodeCli, local = new LocalModels()) {
     super(); this.credentials = credentials; this.codex = new CodexRoute(directory); this.cli = cli ?? new OpenCodeCli(); this.local = local;
     this.accounting = new AccountingReconciler(persistence, adapter, credentials, attempt => this.emit('attempt', attempt));
     this.zen = zen ?? { catalog: new ZenCatalog(), adapter: new Zen(), credentials: new ModelCredentials(directory, process.env.OPENCODE_API_KEY ?? '', 'zen') };
@@ -194,63 +192,6 @@ export class ModelService extends EventEmitter {
   }
   invoke(raw: unknown, signal?: AbortSignal) {
     return this.track(() => this.prepare(raw, AbortSignal.any([this.lifetime.signal, ...(signal ? [signal] : [])])));
-  }
-  researchWebAvailable(model: string) {
-    return isCodexModel(model) && this.configuration.routes.some(route => route.model === model && route.charging === 'subscription' && route.providers.includes('codex'))
-      && this.codex.state().available && this.codex.configured(model);
-  }
-  private researchWebBinding(model: string): ResearchWebBinding {
-    const route = this.configuration.routes.find(route => route.model === model && route.charging === 'subscription' && route.providers.includes('codex'));
-    if (!isCodexModel(model) || !route) throw new ModelError('codex_unavailable', 'Public web research requires this task\'s enabled Codex subscription route.');
-    const { observedAt: _observed, ...catalog } = this.codex.publicationMetadata(model);
-    return { model, effort: route.effort ?? 'medium', serviceTier: 'default', fingerprint: createHash('sha256').update(JSON.stringify({ route, catalog })).digest('hex') };
-  }
-  async prepareResearchWeb(model: string) {
-    if (!this.researchWebAvailable(model)) throw new ModelError('codex_unavailable', 'The task\'s Codex route is unavailable for new research.');
-    this.researchWebBinding(model);
-    await this.codex.admit(model, { images: false });
-    return this.researchWebBinding(model);
-  }
-  assertResearchWebRoute(binding: ResearchWebBinding) {
-    if (this.storageFailed || JSON.stringify(this.researchWebBinding(binding.model)) !== JSON.stringify(binding)) throw new ModelError('configuration_changed', 'The task\'s research route changed. Reconsider before requesting another report.');
-  }
-  researchWeb(id: string, binding: ResearchWebBinding, request: ResearchWebRequest, signal: AbortSignal, authorize: () => Promise<void>): Promise<ResearchWebResult> {
-    return this.track(async () => {
-      if (!this.researchWebAvailable(binding.model)) throw new ModelError('codex_unavailable', 'The task\'s Codex route is unavailable for new research.');
-      const check = () => { signal.throwIfAborted(); this.assertResearchWebRoute(binding); };
-      check();
-      const fingerprint = createHash('sha256').update(JSON.stringify({ kind: 'research_web', binding, request })).digest('hex');
-      if (await this.persistence.modelAttempt(id)) throw new ModelError('research_attempt_exists', 'This research attempt already exists. Reconcile its recorded outcome instead of repeating it.');
-      const { attempt, created } = await this.persistence.beginModelAttempt({ id, model: binding.model, startedAt: new Date().toISOString(), status: 'running', text: '', usage: { ...unknownUsage(), billing: 'subscription' },
-        route: { configuration: structuredClone(this.configuration.routes.find(route => route.model === binding.model)!), metadata: structuredClone(this.codex.read().find(entry => entry.id === binding.model)!) } }, fingerprint);
-      if (!created) throw new ModelError('research_attempt_exists', 'This research attempt is already reserved.');
-      const controller = new AbortController(), combined = AbortSignal.any([signal, controller.signal, this.lifetime.signal]);
-      const configurationChanged = () => { try { check(); } catch { controller.abort(); } };
-      this.on('configuration', configurationChanged);
-      const running = (async () => {
-        try {
-          await authorize(); check(); combined.throwIfAborted();
-          if (!this.researchWebAvailable(binding.model)) throw new ModelError('codex_unavailable', 'The task\'s Codex route became unavailable before research dispatch.');
-          const result = await this.publicWeb.run({ model: codexModelName(binding.model), effort: binding.effort, serviceTier: binding.serviceTier }, request, combined);
-          attempt.usage = result.usage;
-          await authorize(); combined.throwIfAborted(); check();
-          attempt.status = 'complete';
-          // The guarded operation observation owns report content. Accounting keeps no second answer copy.
-          attempt.continuation = { kind: result.kind, binding: result.binding };
-          return result;
-        } catch (error) {
-          if (error instanceof CodexPublicWebError) attempt.usage = error.usage;
-          attempt.status = combined.aborted ? 'interrupted' : 'failed'; attempt.error = combined.aborted ? 'Public web research stopped.' : error instanceof ModelError ? error.message : 'Public web research did not complete.';
-          if (error instanceof ModelError) attempt.failure = { code: error.code, retryable: error.retryable };
-          throw error;
-        } finally {
-          this.off('configuration', configurationChanged);
-          attempt.endedAt = new Date().toISOString(); await this.persistence.saveModelAttempt(attempt); this.emit('attempt', structuredClone(attempt));
-        }
-      })();
-      const done = running.then(() => undefined, () => undefined).finally(() => this.active.delete(id)); this.active.set(id, { controller, done, model: binding.model });
-      return running;
-    });
   }
   private async prepare(raw: unknown, signal: AbortSignal) {
     if (this.storageFailed) throw new ModelError('storage_unavailable', 'Model attempt storage is unavailable. Restart Ada after checking local storage.');

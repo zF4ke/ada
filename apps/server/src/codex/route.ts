@@ -18,18 +18,7 @@ export class CodexRoute {
   private readonly capacity = new Map<string, number>();
   constructor(private readonly directory: string, private readonly launch = launchCodex, private readonly now = Date.now) { this.adapter = new CodexProposals(directory, launch, (capacity, model) => { this.capacity.set(model, capacity); }); }
   contextWindow(model: string) { return this.capacity.get(codexModelName(model)); }
-  private endpoint(model: string): ModelMetadata['endpoints'][number] {
-    return { provider: 'codex', name: 'Codex subscription', price: { input: null, output: null, baseFree: false, other: {} }, parameters: ['tools'], contextLength: this.capacity.get(codexModelName(model)) ?? 0 };
-  }
   read() { return structuredClone(this.metadata); }
-  /** A completed read may consume the last quota without changing its route identity. */
-  publicationMetadata(model: string) {
-    const metadata = this.metadata.find(entry => entry.id === model);
-    if (!metadata) throw new ModelError('codex_unavailable', 'This Codex model is unavailable.');
-    if (metadata.endpoints.length) return structuredClone(metadata);
-    if (!this.quotaExhausted || !this.listed.has(codexModelName(model))) throw new ModelError('codex_unavailable', metadata.error ?? 'Codex is unavailable.');
-    return structuredClone({ ...metadata, error: undefined, endpoints: [this.endpoint(model)] });
-  }
   state() { return { ...this.status }; }
   configured(model: string) { return Boolean(this.metadata.find(entry => entry.id === model)?.endpoints.length) || this.quotaExhausted && this.listed.has(codexModelName(model)); }
   refresh() {
@@ -49,7 +38,7 @@ export class CodexRoute {
         const discovered = result.models.find(model => model.id === codexModelName(metadata.id));
         const error = accountError ?? (discovered ? undefined : `${metadata.name} is not available in this Codex account.`);
         return { ...metadata, observedAt: result.observedAt, modalities: discovered?.inputModalities ?? [], error,
-          endpoints: error ? [] : [this.endpoint(metadata.id)] };
+          endpoints: error ? [] : [{ provider: 'codex', name: 'Codex subscription', price: { input: null, output: null, baseFree: false, other: {} }, parameters: ['tools'], contextLength: this.capacity.get(codexModelName(metadata.id)) ?? 0 }] };
       });
       const available = this.metadata.some(metadata => metadata.endpoints.length > 0);
       const error = available ? undefined : accountError ?? 'The configured Codex models are not available in this account.';

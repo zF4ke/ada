@@ -2,7 +2,7 @@
   "type": "function",
   "function": {
     "name": "finish_task",
-    "description": "Deliver the complete final answer in summary. For owner tasks it appears verbatim in Messages and the task thread, without a second model rewrite. Use text, or after reviewing a ready research_web report use {researchOperationId: its operation ID} to deliver its complete answer unchanged. References require completed outcome, the same ID in evidence, and a successful, released, untruncated report from this task. Keep useful Markdown, hyperlinks and requested detail. Put verification operation IDs in evidence, not in ordinary prose. Use ask_owner when an owner answer can resolve a blocker. Otherwise set outcome to blocked if the requested result was not achieved, and explain why. List delivered files with observed hashes and byte lengths. Empty files/evidence are allowed for a purely textual answer.",
+    "description": "Deliver the complete final answer in summary. For owner tasks it appears verbatim in Messages and the task thread, without a second model rewrite. Keep useful Markdown, hyperlinks and requested detail. Put verification operation IDs in evidence, not in ordinary prose. Use ask_owner when an owner answer can resolve a blocker. Otherwise set outcome to blocked if the requested result was not achieved, and explain why. List delivered files with observed hashes and byte lengths. Empty files/evidence are allowed for a purely textual answer.",
     "parameters": {
       "type": "object",
       "properties": {
@@ -97,24 +97,7 @@
           }
         },
         "summary": {
-          "oneOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "object",
-              "additionalProperties": false,
-              "properties": {
-                "researchOperationId": {
-                  "type": "string",
-                  "pattern": "^[a-fA-F0-9]{8}(-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}$"
-                }
-              },
-              "required": [
-                "researchOperationId"
-              ]
-            }
-          ]
+          "type": "string"
         },
         "files": {
           "type": "array",

@@ -17,9 +17,6 @@ import type { KnowledgeOffer } from '../packages/protocol/src/activation.ts';
 import { BrowserTools } from '../apps/server/src/work/browser.ts';
 import { chromium } from 'playwright-core';
 import { createServer } from 'node:http';
-import type { ModelService } from '../apps/server/src/models/service.ts';
-import type { ResearchWebResult } from '../apps/server/src/codex/public-web.ts';
-import { CodexPublicWebReleaseError } from '../apps/server/src/codex/public-web.ts';
 
 type Invocation = { id: string; model: string; messages: ChatMessage[]; tools?: ToolSchema[]; toolChoice?: 'required' };
 
@@ -54,13 +51,13 @@ function waitingResponse(request: Invocation): ModelAttempt {
 }
 const proposal = (name: string, args: Record<string, unknown>): Proposal => ({ id: randomUUID(), name,
   arguments: name === 'finish_task' ? { outcome: 'completed', ...args } : args });
-async function fixture(respond: (request: Invocation, signal?: AbortSignal) => Promise<ModelAttempt>, retryDelay: (attempt: number) => number = () => 5, contextWindow?: number, browsers?: BrowserTools, contextLimits?: { contextLength?: number; maxOutputTokens?: number }, research?: Pick<ModelService, 'researchWebAvailable'|'prepareResearchWeb'|'researchWeb'>) {
+async function fixture(respond: (request: Invocation, signal?: AbortSignal) => Promise<ModelAttempt>, retryDelay: (attempt: number) => number = () => 5, contextWindow?: number, browsers?: BrowserTools, contextLimits?: { contextLength?: number; maxOutputTokens?: number }) {
   const directory = await mkdtemp(join(tmpdir(), 'Ada coordinator '));
   const persistence = new Persistence(join(directory, 'ada.sqlite')); await persistence.ready;
   const attempts = new Map<string, ModelAttempt>(), faults: unknown[] = [];
   const models = { async invoke(raw: unknown, signal?: AbortSignal) { const request = raw as Invocation; const result = await respond(request, signal); attempts.set(request.id, result); return result; },
     async attempt(id: string) { return attempts.get(id); }, cancel() {}, async contextWindow() { return contextWindow; },
-    ...(contextLimits ? { async contextLimits() { return contextLimits; } } : {}), ...research };
+    ...(contextLimits ? { async contextLimits() { return contextLimits; } } : {}) };
   const tools = new LocalTools(directory, new WindowsProcess(resolve('dist/server/AdaJob.exe')), browsers);
   const work = new WorkCoordinator(persistence, models, tools, 4, retryDelay);
   work.on('fault', error => faults.push(error)); await work.initialize();
@@ -96,19 +93,24 @@ for(const control of ['pause','stop'] as const)test(`parent ${control} cancels e
 test('refresh aborts a held descendant read after ancestor failure and resume restores eligible work',async()=>{
  let releaseRead!:()=>void,readSignal:AbortSignal|undefined,reads=0,childTurns=0;
  const readGate=new Promise<void>(resolve=>releaseRead=resolve);
- const binding={model:'codex/gpt-6.1-sol',effort:'low' as const,serviceTier:'default' as const,fingerprint:'a'.repeat(64)};
  const f=await fixture(async request=>{
   const selection=selectResearchOffer(request);if(selection)return selection;
   if(request.messages[1]!.content==='Root with a held read')return waitingResponse(request);
-  if(childTurns++===0)return response(request,[proposal('research_web',{question:'Read bounded public evidence.'})]);
+  if(childTurns++===0)return response(request,[proposal('read_file',{path:'evidence.txt'})]);
   return response(request,[proposal('finish_task',{summary:'Continued after root resume.',files:[],evidence:[]})]);
- },undefined,undefined,undefined,undefined,{researchWebAvailable:()=>true,prepareResearchWeb:async()=>binding,researchWeb:async(_id,_binding,_request,signal,authorize)=>{await authorize();reads++;readSignal=signal;await readGate;return derivedReport();}});
+ });
+ const execute=f.tools.executeOperation.bind(f.tools);
+ f.tools.executeOperation=async(...args)=>{
+  if(args[2]!=='read_file')return execute(...args);
+  await args[6]();reads++;readSignal=args[5];await readGate;args[5].throwIfAborted();
+  return{outcome:'succeeded',released:true,value:{text:'Synthetic read result.'}};
+ };
  try{
-  const root={...start('Root with a held read'),model:binding.model};await f.persistence.work('apply',root);
+  const root=start('Root with a held read');await f.persistence.work('apply',root);
   const parentClaim=(await f.persistence.work('claim'))!;assert.equal(parentClaim.taskId,root.taskId);
   await f.persistence.work('advance',parentClaim,'waiting',null,'The root waits while its independent child reads.');
   const parent=(await f.persistence.work('task',root.taskId))!;
-  const child={...start('Child held public read'),model:binding.model,parent:{id:parent.id,revision:parent.revision}};await f.persistence.work('apply',child);
+  const child={...start('Child held source read'),parent:{id:parent.id,revision:parent.revision}};await f.persistence.work('apply',child);
   await f.work.refresh();await until(async()=>Boolean(readSignal));
   await f.work.refresh();assert.equal(readSignal!.aborted,false,'A waiting parent permits independent child work.');
   const waitingParent=(await f.persistence.work('task',root.taskId))!;assert.equal(await f.persistence.work('wake',root.taskId,waitingParent.revision),true);const failingClaim=(await f.persistence.work('claim'))!;assert.equal(failingClaim.taskId,root.taskId);
@@ -116,8 +118,8 @@ test('refresh aborts a held descendant read after ancestor failure and resume re
   await f.work.refresh();assert.equal(readSignal!.aborted,true,'Ancestor failure must abort the in-flight read without a new owner control.');
   releaseRead();await until(async()=>!(await f.persistence.work('task',child.taskId))?.generation);
   const held=(await f.persistence.work('task',child.taskId))!;assert.equal(held.intent,'run');assert.equal(held.status,'ready');assert.equal(await f.persistence.work('claim'),undefined);
-  const attempt=(await f.persistence.work('attempts',child.taskId)).find(item=>item.adapter==='research_web')!;
-  assert.notEqual(attempt.outcome,'succeeded');assert.ok(!JSON.stringify(attempt.result).includes('Synthetic derived finding.'));
+  const attempt=(await f.persistence.work('attempts',child.taskId)).find(item=>item.adapter==='read_file')!;
+  assert.notEqual(attempt.outcome,'succeeded');assert.ok(!JSON.stringify(attempt.result).includes('Synthetic read result.'));
   const failed=(await f.persistence.work('task',root.taskId))!;await f.work.command({kind:'resume',commandId:randomUUID(),taskId:failed.id,revision:failed.revision});
   await until(async()=>(await f.persistence.work('task',child.taskId))?.status==='completed');assert.equal(reads,1);assert.deepEqual(f.faults,[]);
  }finally{releaseRead();await f.close();}
@@ -171,111 +173,10 @@ test('root handles a failed child inline and finishes only after its own verific
  }finally{await f.close();}
 });
 
-const derivedReport = (): ResearchWebResult => ({ kind: 'derived_public_web_research', status: 'completed', answer: 'Synthetic derived finding.', sources: [{url:'https://example.org/source'}], observations: [], model: 'gpt-6.1-sol', effort: 'low', serviceTier: 'default', receivedAt: new Date().toISOString(), qualifications: ['Not original publisher text.'], truncated: false, usage: {inputTokens:8,outputTokens:4,totalTokens:12,cost:null,billing:'subscription',accounting:'unknown'}, binding: {accountIdentity:'a'.repeat(64),catalogIdentity:'b'.repeat(64),codexVersion:'0.164.0'} });
 function selectResearchOffer(request: Invocation) {
  const offer=JSON.parse(String(request.messages.at(-1)!.content)).knowledge.knowledgeOffer as KnowledgeOffer|undefined;
  return offer ? response(request,[proposal('select_knowledge',{offerId:offer.id,selections:[...offer.candidates.guidance,...offer.candidates.candidates].map(item=>({recordId:item.record.recordId,revisionId:item.record.revisionId,purpose:'Use current evidence.'})),exclusions:[],reviews:offer.changes.map(item=>({sequence:item.sequence,disposition:'applicable',reason:'Current fixture.'})),gaps:[]})]) : undefined;
 }
-
-test('derived research is admitted once and retained as a report rather than publisher original',async()=>{
- let calls=0,prepared=0,phase=0;
- const fullReport=derivedReport();fullReport.answer='An adequately documented derived finding. '.repeat(150)+'Final cited conclusion https://example.org/source';
- fullReport.observations=[{id:'native-1',query:'Synthetic public query',action:null,results:[{metadata:'native detail '.repeat(2100)}],truncated:false}];
- fullReport.sources=Array.from({length:50},(_,index)=>({url:`https://example.org/source/${index}`,title:'Source title '.repeat(12)}));fullReport.sources.push({url:'https://example.org/source',title:'Cited original'});
- const binding={model:'codex/gpt-6.1-sol',effort:'low' as const,serviceTier:'default' as const,fingerprint:'a'.repeat(64)};
- const f=await fixture(async request=>{
-  const selection=selectResearchOffer(request);if(selection)return selection;
-  assert.ok(request.tools?.some(tool=>tool.function.name==='research_web'));
-  if(phase++===0)return response(request,[proposal('research_web',{question:'Compare two public sources.'})]);
-  const observed=lastTool(request)!;assert.equal(observed.result.evidenceType,'assistant-derived-report');assert.equal(observed.result.publisherOriginal,false);
-  assert.equal(observed.result.answer,fullReport.answer,'The next model request receives the complete modest answer despite bulky native metadata.');
-  assert.deepEqual(observed.result.qualifications,fullReport.qualifications);
-  assert.equal(observed.result.observationsOmitted,true);
-  return response(request,[proposal('finish_task',{summary:'Compared public sources.',files:[],evidence:[observed.operationId]})]);
- },undefined,undefined,undefined,undefined,{researchWebAvailable:()=>true,prepareResearchWeb:async model=>{prepared++;assert.equal(model,binding.model);return binding;},researchWeb:async()=>{calls++;return fullReport;}});
- try{
-  const command={...start('Read public sources.'),model:binding.model};await f.work.command(command);
-  await until(async()=>(await f.persistence.work('task',command.taskId))?.status==='completed');
-  const attempts=(await f.persistence.work('attempts',command.taskId)).filter(x=>x.adapter==='research_web');assert.equal(attempts.length,1);assert.equal(calls,1);assert.equal(prepared,1);assert.equal(attempts[0]!.outcome,'succeeded');
-  assert.deepEqual(attempts[0]!.result,{...fullReport,evidenceType:'assistant-derived-report',publisherOriginal:false},'Canonical report and raw native metadata remain exact.');
-  assert.equal((await f.persistence.work('snapshot')).tasks.length,1,'Research does not create a child task or scheduler job.');
-  await f.work.refresh();await new Promise(resolve=>setTimeout(resolve,25));assert.equal(calls,1);assert.deepEqual(f.faults,[]);
- }finally{await f.close();}
-});
-
-test('research report completion reference delivers exact Markdown and caveats without rewriting the admitted reference',async()=>{
- const report=derivedReport();report.answer='# Result\n\nAção, 日本語 and 🙂. [Original](https://example.org/source)\n\n'+
-  'An attributed supported finding. '.repeat(220)+'\n\nAccess limitation: one original was unavailable; this is a derived report, not publisher text.';
- const binding={model:'codex/gpt-6.1-sol',effort:'low' as const,serviceTier:'default' as const,fingerprint:'a'.repeat(64)};
- let phases=0,operationId='';
- const f=await fixture(async request=>{
-  const selection=selectResearchOffer(request);if(selection)return selection;
-  if(phases++===0)return response(request,[proposal('research_web',{question:'Compare public evidence and state material limits.'})]);
-  if(phases===2){operationId=lastTool(request)!.operationId;return response(request,[proposal('finish_task',{summary:{researchOperationId:operationId},files:[],evidence:[operationId]})]);}
-  return response(request,[proposal('finish_task',{summary:'The completion reference was rejected.',files:[],evidence:[operationId]})]);
- },undefined,undefined,undefined,undefined,{researchWebAvailable:()=>true,prepareResearchWeb:async()=>binding,researchWeb:async()=>report});
- try{
-  const command={...start('Deliver the reviewed public report.'),model:binding.model};await f.work.command(command);
-  await until(async()=>(await f.persistence.work('task',command.taskId))?.status==='completed');
-  const task=(await f.persistence.work('task',command.taskId))!;
-  assert.equal((task.continuation as {result:{summary:string}}).result.summary,report.answer);
-  const history=await f.persistence.work('attempts',command.taskId),finish=history.find(attempt=>attempt.adapter==='finish_task'&&attempt.outcome==='succeeded')!;
-  assert.deepEqual((finish.request as {summary:unknown}).summary,{researchOperationId:operationId});
-  assert.equal((finish.result as {summary:string}).summary,report.answer);assert.equal(typeof (finish.result as {summary:unknown}).summary,'string');
-  const finalModel=history.filter(attempt=>attempt.adapter==='model').at(-1)!;
-  assert.deepEqual((finalModel.result as ModelAttempt).tools!.find(tool=>tool.name==='finish_task')!.arguments.summary,{researchOperationId:operationId});
-  assert.ok(Buffer.byteLength(JSON.stringify((finish.request as {summary:unknown}).summary))<100);assert.equal(phases,2);assert.deepEqual(f.faults,[]);
- }finally{await f.close();}
-});
-
-test('research report completion reference rejects a partial report and preserves ordinary blocked text completion',async()=>{
- const report=derivedReport();report.truncated=true;
- const binding={model:'codex/gpt-6.1-sol',effort:'low' as const,serviceTier:'default' as const,fingerprint:'a'.repeat(64)};
- let phases=0,operationId='';
- const f=await fixture(async request=>{
-  const selection=selectResearchOffer(request);if(selection)return selection;
-  if(phases++===0)return response(request,[proposal('research_web',{question:'Read public evidence.'})]);
-  if(phases===2){operationId=lastTool(request)!.operationId;return response(request,[proposal('finish_task',{summary:{researchOperationId:operationId},files:[],evidence:[operationId]})]);}
-  const error=lastTool(request)!.result.error;assert.ok(typeof error==='string');assert.match(error,/untruncated/);
-  return response(request,[proposal('finish_task',{outcome:'blocked',summary:'The retained report is partial; required evidence remains unavailable.',files:[],evidence:[operationId]})]);
- },undefined,undefined,undefined,undefined,{researchWebAvailable:()=>true,prepareResearchWeb:async()=>binding,researchWeb:async()=>report});
- try{
-  const command={...start('Reject a partial completion reference.'),model:binding.model};await f.work.command(command);
-  await until(async()=>(await f.persistence.work('task',command.taskId))?.status==='failed');
-  const history=await f.persistence.work('attempts',command.taskId),finishes=history.filter(attempt=>attempt.adapter==='finish_task');
-  assert.deepEqual(finishes.map(attempt=>attempt.outcome),['failed','succeeded']);
-  assert.equal((finishes[0]!.result as {summary?:unknown}).summary,undefined);
-  assert.equal((finishes[1]!.result as {summary:string}).summary,'The retained report is partial; required evidence remains unavailable.');
-  assert.deepEqual(f.faults,[]);
- }finally{await f.close();}
-});
-
-for(const control of ['stop','erase'] as const)test(`derived research does not publish a late report after ${control}`,async()=>{
- let entered!:()=>void,finish!:()=>void,phase=0,calls=0;const started=new Promise<void>(resolve=>entered=resolve),released=new Promise<void>(resolve=>finish=resolve);
- const binding={model:'codex/gpt-6.1-sol',effort:'low' as const,serviceTier:'default' as const,fingerprint:'a'.repeat(64)};
- const f=await fixture(async request=>selectResearchOffer(request)??(phase++===0?response(request,[proposal('research_web',{question:'Read public evidence.'})]):waitingResponse(request)),undefined,undefined,undefined,undefined,{researchWebAvailable:()=>true,prepareResearchWeb:async()=>binding,researchWeb:async()=>{calls++;entered();await released;return derivedReport();}});
- try{
-  const original=await f.persistence.knowledge('capture',{id:randomUUID(),causeId:randomUUID(),source:{kind:'source',origin:'owner',text:'Synthetic evidence selected for this research.'}});
-  const command={...start('Read public evidence.'),model:binding.model};await f.work.command(command);await started;
-  if(control==='stop'){const task=(await f.persistence.work('task',command.taskId))!;await f.work.command({kind:'stop',commandId:randomUUID(),taskId:task.id,revision:task.revision});}
-  else{const db=new Database(join(f.directory,'ada.sqlite'));try{db.prepare('UPDATE payload SET deleted_at=?,inline_text=NULL,asset_path=NULL WHERE payload_id=(SELECT content_payload_id FROM knowledge_revision WHERE revision_id=?)').run(new Date().toISOString(),original.revisionId);}finally{db.close();}}
-  finish();await until(async()=>{const attempt=(await f.persistence.work('attempts',command.taskId)).find(x=>x.adapter==='research_web');return Boolean(attempt&&attempt.outcome!=='pending');});
-  const attempt=(await f.persistence.work('attempts',command.taskId)).find(x=>x.adapter==='research_web')!;assert.notEqual(attempt.outcome,'succeeded');assert.ok(!JSON.stringify(attempt.result).includes('Synthetic derived finding.'));assert.equal(calls,1);assert.deepEqual(f.faults,[]);
- }finally{finish();await f.close();}
-});
-
-test('derived research keeps uncertain process ownership and never replays failed teardown',async()=>{
- let calls=0;
- const binding={model:'codex/gpt-6.1-sol',effort:'low' as const,serviceTier:'default' as const,fingerprint:'a'.repeat(64)};
- const f=await fixture(async request=>selectResearchOffer(request)??response(request,[proposal('research_web',{question:'Read public evidence.'})]),undefined,undefined,undefined,undefined,{researchWebAvailable:()=>true,prepareResearchWeb:async()=>binding,researchWeb:async()=>{calls++;throw new CodexPublicWebReleaseError(derivedReport().usage);}});
- try{
-  const command={...start('Read public evidence.'),model:binding.model};await f.work.command(command);
-  await until(async()=>Boolean((await f.persistence.work('attempts',command.taskId)).find(x=>x.adapter==='research_web'&&x.outcome==='uncertain')));
-  const attempt=(await f.persistence.work('attempts',command.taskId)).find(x=>x.adapter==='research_web')!;assert.equal(attempt.released,false);assert.ok(!JSON.stringify(attempt.result).includes('Synthetic derived finding.'));
-  const db=new Database(join(f.directory,'ada.sqlite'));try{assert.ok((db.prepare('SELECT count(*) AS n FROM resource_claim WHERE attempt_id=?').get(attempt.id) as {n:number}).n>0);}finally{db.close();}
-  await f.work.initialize();await f.work.refresh();await new Promise(resolve=>setTimeout(resolve,50));assert.equal(calls,1);assert.deepEqual(f.faults,[]);
- }finally{await f.close();}
-});
 
 for (const intent of ['run', 'pause', 'stop'] as const) test(`restart releases an interrupted browser read while preserving ${intent} intent`, async () => {
   const f = await fixture(async request => response(request, []));

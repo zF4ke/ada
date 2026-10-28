@@ -30,12 +30,7 @@ export class CodexClient extends EventEmitter {
   private readonly exited: Promise<void>;
   private handler?: (method: string, params: RpcObject) => Promise<unknown>;
   private closing?: Promise<void>;
-  private agent = '';
-  get serverAgent() { return this.agent; }
-  get releaseAttemptId() { return this.child instanceof OwnedStdio ? this.child.attemptId : undefined; }
-  released() { return this.child instanceof OwnedStdio ? this.child.released() : this.child.exitCode !== null || this.child.signalCode !== null; }
-  async confirmReleased() { return this.released() || this.child instanceof OwnedStdio && await this.child.confirmReleased(); }
-  constructor(launch: Launch, private readonly cleanup?: () => Promise<unknown>, readonly catalog?: { identity: string; current(): Promise<boolean> }) {
+  constructor(launch: Launch, private readonly cleanup?: () => Promise<unknown>) {
     super();
     this.child = launch.owned ? new OwnedStdio(launch) : spawn(launch.executable, launch.arguments, { cwd: launch.cwd, env: launch.env, windowsHide: true, stdio: 'pipe' });
     const decoder = new StringDecoder('utf8');
@@ -110,11 +105,9 @@ export class CodexClient extends EventEmitter {
       try { this.send({ id, method, params }); } catch { stop('Codex request could not be written.'); }
     });
   }
-  async initialize(signal?: AbortSignal) {
-    const result = await this.request('initialize', { clientInfo: { name: 'ada', title: 'Ada', version: buildIdentity.version }, capabilities: { experimentalApi: true } }, { signal });
-    signal?.throwIfAborted();
-    const initialized = record(result); this.agent = typeof initialized.userAgent === 'string' ? initialized.userAgent : '';
-    this.send({ method: 'initialized' }); return initialized;
+  async initialize() {
+    const result = await this.request('initialize', { clientInfo: { name: 'ada', title: 'Ada', version: buildIdentity.version }, capabilities: { experimentalApi: true } });
+    this.send({ method: 'initialized' }); return record(result);
   }
   close() {
     return this.closing ??= (async () => {
@@ -145,32 +138,23 @@ async function codexCommand(): Promise<CodexCommand> {
   };
   return resolveCodexCommand(installed, await find('codex.exe'), await find('codex.cmd'), process.execPath);
 }
-export function launchCodex(cwd: string) { return launchConfiguredCodex(cwd, 'proposals'); }
-export function launchPublicWebCodex(cwd: string, requestedModel?: string, signal?: AbortSignal) { return launchConfiguredCodex(cwd, 'public-web', requestedModel, signal); }
-async function launchConfiguredCodex(cwd: string, scope: 'proposals' | 'public-web', requestedModel?: string, signal?: AbortSignal) {
-  signal?.throwIfAborted();
+export async function launchCodex(cwd: string) {
   const env = codexEnvironment(process.env);
   const command = await codexCommand();
   const launch = (configuration: string[]) => ({ executable: command.executable, arguments: [...command.arguments, '-c', 'model_provider="openai"', ...configuration, 'app-server', '--stdio'], cwd, env, owned: true });
-  const prepare = () => prepareCodexCatalog(cwd, requestedModel, { codexHome: env.CODEX_HOME, scope });
-  const duringLaunch = async <T>(client: CodexClient, action: () => Promise<T>) => {
-    const abort = () => { void client.close(); };
-    signal?.addEventListener('abort', abort, { once: true });
-    try { signal?.throwIfAborted(); const result = await action(); signal?.throwIfAborted(); return result; }
-    finally { signal?.removeEventListener('abort', abort); }
-  };
+  const prepare = () => prepareCodexCatalog(cwd, undefined, { codexHome: env.CODEX_HOME });
   let catalog;
   try { catalog = await prepare(); }
   catch (error) {
     if (!(error instanceof CodexCatalogError) || error.reason !== 'missing') throw error;
     // Initial setup may need the CLI to fetch account model metadata. No turn runs here.
     const discovery = new CodexClient(launch([]));
-    try { await duringLaunch(discovery, async () => { await discovery.initialize(signal); await discovery.request('model/list', { includeHidden: true }, { signal }); }); }
+    try { await discovery.initialize(); await discovery.request('model/list', { includeHidden: true }); }
     finally { await discovery.close(); }
     catalog = await prepare();
   }
-  const client = new CodexClient(launch(['-c', `model_catalog_json=${JSON.stringify(catalog.path)}`]), catalog.cleanup, catalog);
-  try { await duringLaunch(client, () => client.initialize(signal)); return client; } catch (error) { await client.close(); throw error; }
+  const client = new CodexClient(launch(['-c', `model_catalog_json=${JSON.stringify(catalog.path)}`]), catalog.cleanup);
+  try { await client.initialize(); return client; } catch (error) { await client.close(); throw error; }
 }
 
 /** Keep account location and network configuration, without inheriting another agent's live identity. */

@@ -727,19 +727,11 @@ export class WorkStore {
       return watermark;
     })();
   }
-  /** A supplied claim fences publication against task control and selected-evidence changes atomically. */
-  observe(observation: AttemptObservation, claim?: TaskClaim) {
+  observe(observation: AttemptObservation) {
     if (this.db.prepare('SELECT 1 FROM operation_attempt a JOIN operation o USING(operation_id) JOIN erased_task e USING(task_id) WHERE a.attempt_id=?').get(observation.attemptId)) observation = { ...observation, result: { erased: true } };
     if (!uuid(observation.id) || !['succeeded', 'failed', 'cancelled', 'uncertain'].includes(observation.outcome) || typeof observation.released !== 'boolean') invalid('Invalid attempt observation.');
     if (observation.retryAt && (observation.outcome !== 'failed' || !observation.released || !Number.isFinite(Date.parse(observation.retryAt)))) invalid('Invalid retry schedule.');
     return this.db.transaction(() => {
-      if (claim) {
-        this.current(claim);
-        const owned = this.attempt(observation.attemptId) ?? conflict('Unknown attempt.');
-        if (owned.taskId !== claim.taskId || owned.taskRevision !== claim.revision || owned.generation !== claim.generation) conflict('The observation does not belong to this claim.');
-        const operation = this.db.prepare('SELECT activation_id AS id FROM operation WHERE operation_id=?').get(owned.operationId) as {id:string|null};
-        if (operation.id) this.checkContext(claim.taskId, operation.id);
-      }
       const hash = fingerprint(observation);
       const prior = this.db.prepare('SELECT fingerprint FROM operation_observation WHERE observation_id=?').get(observation.id) as { fingerprint: string } | undefined;
       if (prior) {

@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import Ajv from 'ajv';
 import Database from 'better-sqlite3';
 import { taskToolCatalog, resolveToolDiscovery, registeredDeferredTools } from '../apps/server/src/work/tool-catalog.ts';
 import { discoveredToolNames } from '../apps/server/src/work/tool-discovery-store.ts';
@@ -13,6 +14,15 @@ import { join } from 'node:path';
 
 const complete = [...workTools, ...delegationTools, ...knowledgeTools, knowledgeWriteTool, consolidationTool];
 const names = (tools: ReturnType<typeof taskToolCatalog>) => tools.map(tool => tool.function.name);
+
+test('public research stays in task-owned reads and completion accepts final text only',()=>{
+ const initial=taskToolCatalog(complete);
+ for(const name of ['web_search','read_web_sources','finish_task'])assert.ok(names(initial).includes(name));
+ assert.ok(!names(complete).includes('research_web'));
+ const validate=new Ajv({strict:false}).compile(workTools.find(tool=>tool.function.name==='finish_task')!.function.parameters);
+ assert.equal(validate({summary:'An attributed final answer.',files:[],evidence:[],outcome:'completed'}),true);
+ assert.equal(validate({summary:{researchOperationId:'10000000-0000-0000-0000-000000000001'},files:[],evidence:[],outcome:'completed'}),false);
+});
 
 test('Google discovery loads the enabled package Calendar and Tasks tools together', async () => {
   const home = await emptyBuiltinHome(), plugin = await builtinPluginFixture(home.path, 'google-calendar');

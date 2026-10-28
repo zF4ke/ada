@@ -3,11 +3,10 @@ import { EventEmitter } from 'node:events';
 import { PassThrough, Writable } from 'node:stream';
 import { randomUUID } from 'node:crypto';
 import { isAbsolute, join } from 'node:path';
-import { processEnvironment, WindowsProcess } from './process.ts';
+import { processEnvironment } from './process.ts';
 
 /** Interactive stdio under the same Windows job ownership as task processes. */
 export class OwnedStdio extends EventEmitter {
-  readonly attemptId = randomUUID();
   readonly stdout = new PassThrough();
   readonly stderr = new PassThrough();
   readonly stdin: Writable;
@@ -16,7 +15,7 @@ export class OwnedStdio extends EventEmitter {
   private prepared = false;
   private started = false;
   private terminal = false;
-  constructor(launch: { executable: string; arguments: string[]; cwd: string; env?: NodeJS.ProcessEnv }, private readonly helper = join(__dirname, 'AdaJob.exe')) {
+  constructor(launch: { executable: string; arguments: string[]; cwd: string; env?: NodeJS.ProcessEnv }, helper = join(__dirname, 'AdaJob.exe')) {
     super();
     if (!isAbsolute(launch.executable) || !isAbsolute(launch.cwd)) throw new Error('Owned processes require absolute paths.');
     this.child = spawn(helper, [], { windowsHide: true, stdio: 'pipe', env: processEnvironment() });
@@ -26,7 +25,7 @@ export class OwnedStdio extends EventEmitter {
       },
       final: callback => { this.child.stdin.end(callback); },
     });
-    const attempt = this.attemptId;
+    const attempt = randomUUID();
     this.child.stdin.write(JSON.stringify({ attempt, job: `Local\\Ada.Work.${attempt}`, executable: launch.executable, arguments: launch.arguments,
       cwd: launch.cwd, environment: Object.fromEntries(Object.entries(launch.env ?? processEnvironment()).filter((entry): entry is [string, string] => typeof entry[1] === 'string')), duplex: true }) + '\nresume\n');
     this.child.stdout.setEncoding('utf8'); this.child.stderr.resume();
@@ -52,5 +51,4 @@ export class OwnedStdio extends EventEmitter {
   }
   kill() { return this.child.kill(); }
   released() { return this.terminal; }
-  async confirmReleased() { return this.terminal || await new WindowsProcess(this.helper).probeReleased(this.attemptId); }
 }
