@@ -249,8 +249,8 @@ export class WorkStore {
         } else {
           for (const target of [task, ...this.ownedDescendants(task.id)]) {
             if (terminal(target)) {
-              // Keep the completed result, but honor explicit controls on its pending answer.
-              if (target.id === task.id && target.status!=='stopped' && target.intent !== command.kind)
+              // Preserve terminal results while inherited Stop prevents automatic reuse of failed work.
+              if ((target.id === task.id || command.kind === 'stop' && target.status === 'failed') && target.status!=='stopped' && target.intent !== command.kind)
                 changed.push(this.change(target, `task.${command.kind}`, { intent: command.kind }));
               continue;
             }

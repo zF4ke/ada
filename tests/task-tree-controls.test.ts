@@ -75,6 +75,21 @@ test('root stop reaches deep work and root resume never revives stopped or compl
  }finally{await f.close();}
 });
 
+test('parent Stop preserves failed child results but forbids model reuse after only the parent resumes',async()=>{
+ const f=await fixture();try{
+  const root=f.start('Owner outcome'),child=f.legacyChild(root,'Independent failed scope'),done=f.legacyChild(root,'Completed scope');
+  const childClaim=f.claim(child);f.work.advance(childClaim,'failed',{result:{summary:'The recorded failure remains visible.'}},null);
+  const doneClaim=f.claim(done);f.work.advance(doneClaim,'completed',{result:{summary:'Verified completed result.'}},null);
+  const failed=f.work.task(child.id)!,completed=f.work.task(done.id)!;
+  f.control(root,'stop');f.control(root,'resume');
+  const rootClaim=f.claim(root),reuse=f.work.admit(rootClaim,{id:randomUUID(),effectKey:randomUUID(),adapter:'steer_child_task',request:{taskId:child.id,revision:f.work.task(child.id)!.revision,goal:'Retry this required scope.'},resources:[]},randomUUID()).attempt;
+  assert.throws(()=>f.work.coordinate(rootClaim,reuse.id),/Resume|stopped/);
+  assert.equal(f.work.task(child.id)!.intent,'stop');assert.equal(f.work.task(child.id)!.status,'failed');
+  assert.deepEqual(f.work.task(child.id)!.continuation,failed.continuation);assert.deepEqual(f.work.task(done.id),completed);
+  f.control(child,'resume');assert.equal(f.work.task(child.id)!.intent,'run');assert.equal(f.work.task(child.id)!.status,'ready');
+ }finally{await f.close();}
+});
+
 test('root owns a bounded direct fanout and neither direct start nor recursive admission bypasses it',async()=>{
  const f=await fixture();try{
   const root=f.start('Owner outcome'),claim=f.claim(root),children:Task[]=[];
