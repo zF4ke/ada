@@ -39,7 +39,12 @@ export class CodexPublicWebReleaseError extends CodexPublicWebError {
   }
 }
 
-const qualifiedVersion = '0.164.0';
+const qualifiedVersions = new Set(['0.164.0', '0.165.0']);
+export function publicWebCodexVersion(agent: string): string {
+  const version = agent.match(/^ada\/(\d+\.\d+\.\d+)(?=\s|$)/)?.[1];
+  if (!version || !qualifiedVersions.has(version)) throw new Error('This Codex version has not been qualified for public web research.');
+  return version;
+}
 const allowedItems = new Set(['userMessage', 'agentMessage', 'reasoning', 'plan', 'contextCompaction', 'webSearch']);
 const hash = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const qualifications = [
@@ -87,8 +92,7 @@ export class CodexPublicWeb {
     try {
       assertCurrent();
       client = await this.launch(cwd, selected.model, executionSignal); assertCurrent();
-      const version = client.serverAgent.match(/\b\d+\.\d+\.\d+\b/)?.[0];
-      if (version !== qualifiedVersion) throw new Error('This Codex version has not been qualified for public web research.');
+      const version = publicWebCodexVersion(client.serverAgent);
       if (!client.catalog || !/^[a-f0-9]{64}$/.test(client.catalog.identity) || !await client.catalog.current()) throw new Error('The Codex model catalog changed before public research.');
       const catalogIdentity = client.catalog.identity, identity = await accountIdentity();
       const discovery = await discoverCodex(client, selected.model); assertCurrent();
@@ -158,7 +162,7 @@ export class CodexPublicWeb {
       const turn = await completed; assertCurrent();
       if (turn.status !== 'completed') throw new Error('Public research did not complete.');
       const finalDiscovery = await discoverCodex(client, selected.model); assertCurrent();
-      if (finalDiscovery.account !== 'chatgpt' || !finalDiscovery.listed || finalDiscovery.quota.ordinaryUsageAllowed === false) throw new Error('The selected Codex research route changed before publication.');
+      if (finalDiscovery.account !== 'chatgpt' || !finalDiscovery.listed) throw new Error('The selected Codex research route changed before publication.');
       if (!await client.catalog.current() || await accountIdentity() !== identity) throw new Error('The Codex account or catalog changed during public research.');
       const answer = [...messages.values()].at(-1)?.trim();
       if (!answer || !observations.size) throw new Error('Public research did not provide an answer with observed web activity.');
@@ -170,7 +174,8 @@ export class CodexPublicWeb {
         links.set(result.url, { url: result.url, ...(title ? { title } : {}) });
       }
       return { kind: 'derived_public_web_research', status: 'completed', answer, sources: [...links.values()], observations: [...observations.values()], ...selected,
-        receivedAt: new Date().toISOString(), qualifications: [...qualifications, ...(sources.length ? ['The known owner global AGENTS instruction source was reported. No owner conversation or task history was supplied; blank-slate instruction isolation is not established.'] : [])], truncated, usage,
+        receivedAt: new Date().toISOString(), qualifications: [...qualifications, ...(sources.length ? ['The known owner global AGENTS instruction source was reported. No owner conversation or task history was supplied; blank-slate instruction isolation is not established.'] : []),
+          ...(finalDiscovery.quota.ordinaryUsageAllowed === false ? ['Codex reported exhausted allowance after this completed read; further calls may be unavailable.'] : [])], truncated, usage,
         binding: { accountIdentity: identity, catalogIdentity, codexVersion: version } };
     } catch (error) {
       const cause = failed ?? error;

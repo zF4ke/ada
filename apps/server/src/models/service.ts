@@ -200,13 +200,13 @@ export class ModelService extends EventEmitter {
       && this.codex.state().available && this.codex.configured(model);
   }
   private researchWebBinding(model: string): ResearchWebBinding {
-    if (!this.researchWebAvailable(model)) throw new ModelError('codex_unavailable', 'Public web research requires this task\'s enabled Codex subscription route.');
-    const route = this.configuration.routes.find(route => route.model === model)!;
-    const metadata = this.codex.read().find(entry => entry.id === model);
-    const { observedAt: _observed, ...catalog } = metadata!;
+    const route = this.configuration.routes.find(route => route.model === model && route.charging === 'subscription' && route.providers.includes('codex'));
+    if (!isCodexModel(model) || !route) throw new ModelError('codex_unavailable', 'Public web research requires this task\'s enabled Codex subscription route.');
+    const { observedAt: _observed, ...catalog } = this.codex.publicationMetadata(model);
     return { model, effort: route.effort ?? 'medium', serviceTier: 'default', fingerprint: createHash('sha256').update(JSON.stringify({ route, catalog })).digest('hex') };
   }
   async prepareResearchWeb(model: string) {
+    if (!this.researchWebAvailable(model)) throw new ModelError('codex_unavailable', 'The task\'s Codex route is unavailable for new research.');
     this.researchWebBinding(model);
     await this.codex.admit(model, { images: false });
     return this.researchWebBinding(model);
@@ -216,6 +216,7 @@ export class ModelService extends EventEmitter {
   }
   researchWeb(id: string, binding: ResearchWebBinding, request: ResearchWebRequest, signal: AbortSignal, authorize: () => Promise<void>): Promise<ResearchWebResult> {
     return this.track(async () => {
+      if (!this.researchWebAvailable(binding.model)) throw new ModelError('codex_unavailable', 'The task\'s Codex route is unavailable for new research.');
       const check = () => { signal.throwIfAborted(); this.assertResearchWebRoute(binding); };
       check();
       const fingerprint = createHash('sha256').update(JSON.stringify({ kind: 'research_web', binding, request })).digest('hex');
@@ -229,6 +230,7 @@ export class ModelService extends EventEmitter {
       const running = (async () => {
         try {
           await authorize(); check(); combined.throwIfAborted();
+          if (!this.researchWebAvailable(binding.model)) throw new ModelError('codex_unavailable', 'The task\'s Codex route became unavailable before research dispatch.');
           const result = await this.publicWeb.run({ model: codexModelName(binding.model), effort: binding.effort, serviceTier: binding.serviceTier }, request, combined);
           attempt.usage = result.usage;
           await authorize(); combined.throwIfAborted(); check();

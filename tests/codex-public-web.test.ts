@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { once } from 'node:events';
 import { CodexClient } from '../apps/server/src/codex/client.ts';
-import { CodexPublicWeb, CodexPublicWebError, CodexPublicWebReleaseError, type ResearchWebRoute } from '../apps/server/src/codex/public-web.ts';
+import { CodexPublicWeb, CodexPublicWebError, CodexPublicWebReleaseError, publicWebCodexVersion, type ResearchWebRoute } from '../apps/server/src/codex/public-web.ts';
 import { OwnedStdio } from '../apps/server/src/work/owned-stdio.ts';
 
 const route: ResearchWebRoute = { model: 'fixture-sol', effort: 'low', serviceTier: 'default' };
@@ -16,7 +16,7 @@ async function fixture(options: { mode?: string; version?: string; catalogChange
     assert.equal(model, route.model);
     const file = join(cwd, 'fake.cjs');
     await writeFile(file, `const readline=require('node:readline'),fs=require('node:fs');const opt=${JSON.stringify(options)},trace=${JSON.stringify(trace)};
-const send=m=>process.stdout.write(JSON.stringify(m)+'\\n'),reply=(m,result)=>send({id:m.id,result}),note=(method,params)=>send({method,params}),threadId='thread',turnId='turn';let accounts=0;
+const send=m=>process.stdout.write(JSON.stringify(m)+'\\n'),reply=(m,result)=>send({id:m.id,result}),note=(method,params)=>send({method,params}),threadId='thread',turnId='turn';let accounts=0,quotas=0,models=0;
 const item=(value)=>note('item/completed',{threadId,turnId,item:value});
 const web={type:'webSearch',id:'web',query:'synthetic public question',action:{type:'search',query:'synthetic public question'},results:[{type:'search_result',title:'Original paper',url:'https://publisher.org/paper'}]};
 const complete=()=>{if(opt.mode==='disconnect'){process.exit(0);return;}if(opt.mode==='hold')return;
@@ -27,10 +27,10 @@ item({type:'agentMessage',id:'answer',text:opt.mode==='large-answer'?'x'.repeat(
 note('thread/tokenUsage/updated',{threadId,tokenUsage:{total:{inputTokens:120,outputTokens:30,totalTokens:150}}});
 note('turn/completed',{threadId,turn:{id:turnId,status:opt.mode==='failed'?'failed':'completed'}});};
 readline.createInterface({input:process.stdin}).on('line',line=>{const m=JSON.parse(line);fs.appendFileSync(trace,JSON.stringify(m)+'\\n');
-if(m.method==='initialize'&&opt.mode!=='held-initialize')reply(m,{userAgent:'codex_cli_rs/'+(opt.version??'0.164.0')});
+if(m.method==='initialize'&&opt.mode!=='held-initialize')reply(m,{userAgent:'ada/'+(opt.version??'0.164.0')+' (Windows; x86_64) test (ada; 0.16.19)'});
 if(m.method==='account/read'){accounts++;reply(m,{account:{type:'chatgpt',email:opt.mode==='changed-account'&&accounts>=3?'other@example.org':'fixture@example.org'}});}
-if(m.method==='model/list')reply(m,{data:[{id:'fixture-sol'}]});
-if(m.method==='account/rateLimits/read')reply(m,{rateLimits:{},ordinaryUsageAllowed:opt.mode!=='quota'});
+if(m.method==='model/list'){models++;reply(m,{data:opt.mode==='changed-model'&&models>1?[]:[{id:'fixture-sol'}]});}
+if(m.method==='account/rateLimits/read'){quotas++;reply(m,{rateLimits:{},ordinaryUsageAllowed:opt.mode!=='quota'&&!(opt.mode==='quota-after-completion'&&quotas>1)});}
 if(m.method==='config/read')reply(m,{config:{mcp_servers:{inherited:{enabled:true}}}});
 if(m.method==='thread/start')reply(m,{thread:{id:threadId,ephemeral:true,path:null},model:'fixture-sol',modelProvider:'openai',instructionSources:opt.mode==='instructions'?['C:/unexpected/AGENTS.md']:[]});
 if(m.method==='turn/start'){note('turn/started',{threadId,turn:{id:turnId}});if(opt.mode==='early')complete();reply(m,{turn:{id:turnId}});if(opt.mode!=='early')setTimeout(complete,5);}
@@ -73,7 +73,7 @@ test('public research uses the selected route, denies inherited effects and retu
 });
 
 for (const [name, options, pattern] of [
-  ['unqualified executable', { version: '0.165.0' }, /not been qualified/],
+  ['unqualified executable', { version: '0.166.0' }, /not been qualified/],
   ['quota refusal', { mode: 'quota' }, /unavailable|quota/],
   ['unexpected instructions', { mode: 'instructions' }, /Unexpected instructions/],
   ['unsupported native item', { mode: 'unsupported' }, /unsupported native item/],
@@ -82,12 +82,29 @@ for (const [name, options, pattern] of [
   ['oversized answer', { mode: 'large-answer' }, /answer limit/],
   ['changed catalog', { catalogChanges: true }, /account or catalog changed/],
   ['changed account', { mode: 'changed-account' }, /account or catalog changed/],
+  ['changed model availability', { mode: 'changed-model' }, /route changed/],
   ['failed turn', { mode: 'failed' }, /did not complete/],
   ['lost process', { mode: 'disconnect' }, /disconnected/],
 ] as const) test(`public research rejects ${name} without successful publication`, async () => {
   const f = await fixture(options);
   try { await assert.rejects(f.backend.run(route, { question: 'Synthetic public question' }, new AbortController().signal), pattern); assert.ok(f.client()?.released()); }
   finally { await f.clean(); }
+});
+
+test('public research identifies the qualified Codex version rather than the client application version', () => {
+  assert.equal(publicWebCodexVersion('ada/0.165.0 (Windows; x86_64) dumb (ada; 0.16.19)'), '0.165.0');
+  assert.equal(publicWebCodexVersion('ada/0.164.0 (Windows; x86_64) dumb (ada; 0.16.19)'), '0.164.0');
+  for (const agent of ['other/0.165.0 (ada; 0.16.19)', 'ada/0.166.0 (ada; 0.165.0)', 'ada/0.165.0-alpha.1 (ada; 0.16.19)']) assert.throws(() => publicWebCodexVersion(agent), /not been qualified/);
+});
+
+test('public research returns its completed report when the authorized turn exhausts remaining quota', async () => {
+  const f = await fixture({ mode: 'quota-after-completion', version: '0.165.0' });
+  try {
+    const result = await f.backend.run(route, { question: 'Synthetic public question' }, new AbortController().signal);
+    assert.equal(result.status, 'completed'); assert.equal(result.usage.inputTokens, 120); assert.equal(result.usage.outputTokens, 30);
+    assert.equal(result.binding.codexVersion, '0.165.0');
+    assert.match(result.qualifications.join(' '), /exhausted allowance after this completed read/);
+  } finally { await f.clean(); }
 });
 
 for (const mode of ['early', 'duplicate', 'large-metadata', 'null-results']) test(`public research preserves bounded protocol semantics for ${mode}`, async () => {

@@ -21,9 +21,10 @@ const report=():ResearchWebResult=>({kind:'derived_public_web_research',status:'
 async function fixture(run:(route:ResearchWebRoute,request:ResearchWebRequest,signal:AbortSignal)=>Promise<ResearchWebResult>){
  const directory=await mkdtemp(join(tmpdir(),'Ada derived research ')),persistence=new Persistence(join(directory,'ada.sqlite'));await persistence.ready;
  const service=new ModelService(persistence,directory,undefined,undefined,new ModelCredentials(directory,''),undefined,undefined,undefined,{run});
- const state={available:true,catalog:1};
+ const state={available:true,catalog:1,quotaExhausted:false};
+ const metadata=()=>({id:model,name:'Fixture',observedAt:new Date().toISOString(),modalities:['text'],intelligence:null,endpoints:[{provider:'codex',name:'Fixture',contextLength:state.catalog,price:{input:null,output:null,baseFree:false,other:{}}}]});
  Reflect.set(service,'configuration',configuration());
- Reflect.set(service,'codex',{state:()=>({available:state.available}),configured:(id:string)=>id===model,read:()=>[{id:model,name:'Fixture',observedAt:new Date().toISOString(),modalities:['text'],intelligence:null,endpoints:[{provider:'codex',name:'Fixture',contextLength:state.catalog,price:{input:null,output:null,baseFree:false,other:{}}}]}],admit:async()=>{if(!state.available)throw Error('Unavailable');},adapter:{close:async()=>{}}});
+ Reflect.set(service,'codex',{state:()=>({available:state.available}),configured:(id:string)=>id===model,read:()=>[state.available?metadata():{...metadata(),endpoints:[],error:'Quota unavailable'}],publicationMetadata:()=>{if(!state.available&&!state.quotaExhausted)throw Error('Unavailable');return metadata();},admit:async()=>{if(!state.available)throw Error('Unavailable');},adapter:{close:async()=>{}}});
  return{directory,persistence,service,state,async close(){await service.close();await persistence.close();assert.equal(dirname(resolve(directory)),resolve(tmpdir()));assert.ok(basename(directory).startsWith('Ada derived research '));await rm(directory,{recursive:true,force:true,maxRetries:5,retryDelay:100});}};
 }
 
@@ -38,6 +39,18 @@ test('derived research uses the task route, records subscription usage, and refu
   const attempt=await f.persistence.modelAttempt(id);assert.equal(attempt?.status,'complete');assert.deepEqual(attempt?.usage,report().usage);assert.equal(attempt?.route?.configuration.model,model);
   assert.equal(attempt?.text,'','The operation observation owns the only retained report body.');
   await assert.rejects(f.service.researchWeb(id,binding,request,new AbortController().signal,async()=>{}),/already exists/);assert.equal(calls,1);
+ }finally{await f.close();}
+});
+
+test('derived research delivers an authorized report that consumes the last quota but rejects another dispatch',async()=>{
+ let calls=0;const f=await fixture(async()=>{calls++;f.state.available=false;f.state.quotaExhausted=true;f.service.emit('configuration');return report();});
+ try{
+  const binding=await f.service.prepareResearchWeb(model),id=randomUUID();
+  const result=await f.service.researchWeb(id,binding,{question:'Read public evidence.'},new AbortController().signal,async()=>{});assert.equal(result.answer,report().answer);
+  f.service.assertResearchWebRoute(binding);assert.equal(f.service.researchWebAvailable(model),false);
+  const retained=await f.persistence.modelAttempt(id);assert.equal(retained?.status,'complete');assert.deepEqual(retained?.usage,report().usage);
+  await assert.rejects(f.service.prepareResearchWeb(model),/unavailable/);
+  await assert.rejects(f.service.researchWeb(randomUUID(),binding,{question:'Another read.'},new AbortController().signal,async()=>{}),/unavailable/);assert.equal(calls,1);
  }finally{await f.close();}
 });
 
