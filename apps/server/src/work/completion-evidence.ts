@@ -14,11 +14,15 @@ export class CompletionEvidenceError extends Error {
   }
 }
 
-export function validateCompletionEvidence(history: WorkAttempt[], evidence: string[]) {
+export function validateCompletionEvidence(history: WorkAttempt[], evidence: string[], requiresOwnedVerification = false) {
   if (evidence.some(id => !history.some(item => item.operationId === id && item.outcome === 'succeeded' && item.released))) {
     throw new CompletionEvidenceError(history, 'Completion evidence must name observed successful operations from this task.');
   }
   if (!evidence.length && history.some(item => consequentialTools.has(item.adapter))) {
     throw new CompletionEvidenceError(history, 'Verify the produced result and cite the supporting operation before finishing.');
+  }
+  const coordinationOnly = new Set(['model','finish_task','delegate_task','inspect_child_tasks','await_child_tasks','inspect_task_coordination','send_task_message','steer_child_task']);
+  if (requiresOwnedVerification && !history.some(item=>evidence.includes(item.operationId)&&item.outcome==='succeeded'&&item.released&&!coordinationOnly.has(item.adapter))) {
+    throw new CompletionEvidenceError(history.filter(item=>!coordinationOnly.has(item.adapter)),'A child did not complete its scope. Handle that scope inline or reuse the child, then cite an owned verification of the complete owner outcome. Child failure or delegation alone is not verification.');
   }
 }

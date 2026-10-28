@@ -72,6 +72,105 @@ async function fixture(respond: (request: Invocation, signal?: AbortSignal) => P
 }
 const start = (goal: string): TaskCommand => ({ commandId: randomUUID(), kind: 'start', taskId: randomUUID(), goal, model: 'fixture' });
 
+for(const control of ['pause','stop'] as const)test(`parent ${control} cancels every legacy descendant model and no late delegation dispatches`,async()=>{
+ let release!:()=>void;const gate=new Promise<void>(resolve=>release=resolve),signals=new Map<string,AbortSignal>();
+ const f=await fixture(async(request,signal)=>{
+  const selection=selectResearchOffer(request);if(selection)return selection;
+  const goal=String(request.messages[1]!.content);signals.set(goal,signal!);await gate;
+  return goal==='Unrelated work'?waitingResponse(request):response(request,[proposal('delegate_task',{goal:'A late duplicate scope.'})]);
+ });
+ try{
+  const root=start('Owner tree'),child=start('Legacy child'),grand=start('Legacy grandchild'),other=start('Unrelated work');
+  for(const command of [root,child,grand,other])await f.persistence.work('apply',command);
+  const db=new Database(join(f.directory,'ada.sqlite'));try{db.prepare('UPDATE task SET parent_task_id=? WHERE task_id=?').run(root.taskId,child.taskId);db.prepare('UPDATE task SET parent_task_id=? WHERE task_id=?').run(child.taskId,grand.taskId);}finally{db.close();}
+  await f.work.refresh();await until(async()=>signals.size===4);
+  const current=(await f.persistence.work('task',root.taskId))!;await f.work.command({kind:control,commandId:randomUUID(),taskId:root.taskId,revision:current.revision});
+  for(const goal of ['Owner tree','Legacy child','Legacy grandchild'])assert.equal(signals.get(goal)!.aborted,true);assert.equal(signals.get('Unrelated work')!.aborted,false);
+  release();await until(async()=>{const tasks=await f.persistence.work('snapshot');return tasks.tasks.filter(x=>x.id!==other.taskId).every(x=>x.intent===control&&x.generation===null);});
+  await new Promise(resolve=>setTimeout(resolve,30));assert.equal((await f.persistence.work('snapshot')).tasks.length,4);
+  for(const command of [root,child,grand])assert.equal((await f.persistence.work('attempts',command.taskId)).filter(x=>x.adapter==='delegate_task').length,0);
+  assert.deepEqual(f.faults,[]);
+ }finally{release();await f.close();}
+});
+
+test('refresh aborts a held descendant read after ancestor failure and resume restores eligible work',async()=>{
+ let releaseRead!:()=>void,readSignal:AbortSignal|undefined,reads=0,childTurns=0;
+ const readGate=new Promise<void>(resolve=>releaseRead=resolve);
+ const binding={model:'codex/gpt-6.1-sol',effort:'low' as const,serviceTier:'default' as const,fingerprint:'a'.repeat(64)};
+ const f=await fixture(async request=>{
+  const selection=selectResearchOffer(request);if(selection)return selection;
+  if(request.messages[1]!.content==='Root with a held read')return waitingResponse(request);
+  if(childTurns++===0)return response(request,[proposal('research_web',{question:'Read bounded public evidence.'})]);
+  return response(request,[proposal('finish_task',{summary:'Continued after root resume.',files:[],evidence:[]})]);
+ },undefined,undefined,undefined,undefined,{researchWebAvailable:()=>true,prepareResearchWeb:async()=>binding,researchWeb:async(_id,_binding,_request,signal,authorize)=>{await authorize();reads++;readSignal=signal;await readGate;return derivedReport();}});
+ try{
+  const root={...start('Root with a held read'),model:binding.model};await f.persistence.work('apply',root);
+  const parentClaim=(await f.persistence.work('claim'))!;assert.equal(parentClaim.taskId,root.taskId);
+  await f.persistence.work('advance',parentClaim,'waiting',null,'The root waits while its independent child reads.');
+  const parent=(await f.persistence.work('task',root.taskId))!;
+  const child={...start('Child held public read'),model:binding.model,parent:{id:parent.id,revision:parent.revision}};await f.persistence.work('apply',child);
+  await f.work.refresh();await until(async()=>Boolean(readSignal));
+  await f.work.refresh();assert.equal(readSignal!.aborted,false,'A waiting parent permits independent child work.');
+  const waitingParent=(await f.persistence.work('task',root.taskId))!;assert.equal(await f.persistence.work('wake',root.taskId,waitingParent.revision),true);const failingClaim=(await f.persistence.work('claim'))!;assert.equal(failingClaim.taskId,root.taskId);
+  await f.persistence.work('advance',failingClaim,'failed',{result:{summary:'The root could not continue.'}},'The root could not continue.');
+  await f.work.refresh();assert.equal(readSignal!.aborted,true,'Ancestor failure must abort the in-flight read without a new owner control.');
+  releaseRead();await until(async()=>!(await f.persistence.work('task',child.taskId))?.generation);
+  const held=(await f.persistence.work('task',child.taskId))!;assert.equal(held.intent,'run');assert.equal(held.status,'ready');assert.equal(await f.persistence.work('claim'),undefined);
+  const attempt=(await f.persistence.work('attempts',child.taskId)).find(item=>item.adapter==='research_web')!;
+  assert.notEqual(attempt.outcome,'succeeded');assert.ok(!JSON.stringify(attempt.result).includes('Synthetic derived finding.'));
+  const failed=(await f.persistence.work('task',root.taskId))!;await f.work.command({kind:'resume',commandId:randomUUID(),taskId:failed.id,revision:failed.revision});
+  await until(async()=>(await f.persistence.work('task',child.taskId))?.status==='completed');assert.equal(reads,1);assert.deepEqual(f.faults,[]);
+ }finally{releaseRead();await f.close();}
+});
+
+test('child tool visibility and rediscovery cannot expose recursive delegation',async()=>{
+ let childTurn=0,rootTurn=0,childId='';
+ const f=await fixture(async request=>{
+  const selection=selectResearchOffer(request);if(selection)return selection;
+  if(request.messages[1]!.content==='Root outcome'){
+   if(rootTurn++===0)return response(request,[proposal('delegate_task',{goal:'Independent worker outcome'})]);
+   const outputs=request.messages.filter(x=>x.role==='tool').map(x=>JSON.parse(String(x.content)));const delegated=outputs.find(x=>x.result?.taskId);if(delegated)childId=delegated.result.taskId;
+   if(outputs.some(x=>x.result?.children?.every((child:{status:string})=>child.status==='completed')))return response(request,[proposal('finish_task',{summary:'Integrated the child result.',files:[],evidence:[]})]);
+   return response(request,[proposal('await_child_tasks',{})]);
+  }
+  const budget=JSON.parse(String(request.messages.at(-1)!.content)).delegationBudget;assert.equal(budget.role,'worker');assert.equal(budget.allowed,false);
+  assert.ok(!request.tools!.some(x=>x.function.name==='delegate_task'));assert.ok(!request.tools!.find(x=>x.function.name==='discover_tools')?.function.description.includes('delegate_task'));
+  if(childTurn++===0)return response(request,[proposal('discover_tools',{families:['delegation']})]);
+  const discovered=lastTool(request)!;assert.ok(!(discovered.result.loaded as string[]).includes('delegate_task'));
+  return response(request,[proposal('finish_task',{summary:'Finished inline.',files:[],evidence:[]})]);
+ });
+ try{
+  const command=start('Root outcome');await f.work.command(command);await until(async()=>Boolean(childId&&(await f.persistence.work('task',childId))?.status==='completed'));
+  assert.equal((await f.persistence.work('snapshot')).tasks.length,2);assert.equal((await f.persistence.work('attempts',childId)).filter(x=>x.adapter==='delegate_task').length,0);
+  const root=(await f.persistence.work('task',command.taskId))!;await f.work.command({kind:'pause',commandId:randomUUID(),taskId:root.id,revision:root.revision});assert.deepEqual(f.faults,[]);
+ }finally{await f.close();}
+});
+
+test('root handles a failed child inline and finishes only after its own verification without replacing the child',async()=>{
+ let rejectedUnverified=false,childId='',rootTurn=0;
+ const f=await fixture(async request=>{
+  const selection=selectResearchOffer(request);if(selection)return selection;
+  if(request.messages[1]!.content!=='Owner outcome')return response(request,[proposal('finish_task',{outcome:'blocked',summary:'Could not verify the independent part.',files:[],evidence:[]})]);
+  const outputs=request.messages.filter(x=>x.role==='tool').map(x=>JSON.parse(String(x.content)));
+  if(rootTurn++===0)return response(request,[proposal('delegate_task',{goal:'Independent part'})]);
+  const delegated=outputs.find(x=>x.result?.taskId);if(delegated)childId=delegated.result.taskId;
+  const children=outputs.find(x=>x.result?.children)?.result.children;
+  if(!children)return response(request,[proposal('await_child_tasks',{})]);
+  assert.equal(children[0].status,'failed');assert.equal(children[0].result.summary,'Could not verify the independent part.');
+  const latest=lastTool(request)!;
+  if(!outputs.some(x=>x.result?.code==='invalid_completion_evidence'))return response(request,[proposal('finish_task',{summary:'Premature success without a check.',files:[],evidence:[]})]);
+  rejectedUnverified=true;
+  if(latest.result.code==='invalid_completion_evidence')return response(request,[proposal('write_file',{path:'verified.txt',text:'Completed the required scope inline.',expectedHash:null})]);
+  if(latest.result.text===undefined)return response(request,[proposal('read_file',{path:'verified.txt'})]);
+  return response(request,[proposal('finish_task',{summary:'Covered the failed scope inline and verified the complete outcome.',files:[{path:'verified.txt',hash:latest.result.hash,bytes:latest.result.bytes}],evidence:[latest.operationId]})]);
+ });
+ try{
+  const command=start('Owner outcome');await f.work.command(command);await until(async()=>(await f.persistence.work('task',command.taskId))?.status==='completed');
+  assert.equal(rejectedUnverified,true);assert.equal((await f.persistence.work('task',childId))!.status,'failed');assert.equal((await f.persistence.work('snapshot')).tasks.length,2);
+  assert.equal((await f.persistence.work('attempts',command.taskId)).filter(x=>x.adapter==='delegate_task').length,1);assert.deepEqual(f.faults,[]);
+ }finally{await f.close();}
+});
+
 const derivedReport = (): ResearchWebResult => ({ kind: 'derived_public_web_research', status: 'completed', answer: 'Synthetic derived finding.', sources: [{url:'https://example.org/source'}], observations: [], model: 'gpt-6.1-sol', effort: 'low', serviceTier: 'default', receivedAt: new Date().toISOString(), qualifications: ['Not original publisher text.'], truncated: false, usage: {inputTokens:8,outputTokens:4,totalTokens:12,cost:null,billing:'subscription',accounting:'unknown'}, binding: {accountIdentity:'a'.repeat(64),catalogIdentity:'b'.repeat(64),codexVersion:'0.164.0'} });
 function selectResearchOffer(request: Invocation) {
  const offer=JSON.parse(String(request.messages.at(-1)!.content)).knowledge.knowledgeOffer as KnowledgeOffer|undefined;
@@ -80,18 +179,25 @@ function selectResearchOffer(request: Invocation) {
 
 test('derived research is admitted once and retained as a report rather than publisher original',async()=>{
  let calls=0,prepared=0,phase=0;
+ const fullReport=derivedReport();fullReport.answer='An adequately documented derived finding. '.repeat(150)+'Final cited conclusion https://example.org/source';
+ fullReport.observations=[{id:'native-1',query:'Synthetic public query',action:null,results:[{metadata:'native detail '.repeat(2100)}],truncated:false}];
+ fullReport.sources=Array.from({length:50},(_,index)=>({url:`https://example.org/source/${index}`,title:'Source title '.repeat(12)}));fullReport.sources.push({url:'https://example.org/source',title:'Cited original'});
  const binding={model:'codex/gpt-6.1-sol',effort:'low' as const,serviceTier:'default' as const,fingerprint:'a'.repeat(64)};
  const f=await fixture(async request=>{
   const selection=selectResearchOffer(request);if(selection)return selection;
   assert.ok(request.tools?.some(tool=>tool.function.name==='research_web'));
   if(phase++===0)return response(request,[proposal('research_web',{question:'Compare two public sources.'})]);
   const observed=lastTool(request)!;assert.equal(observed.result.evidenceType,'assistant-derived-report');assert.equal(observed.result.publisherOriginal,false);
+  assert.equal(observed.result.answer,fullReport.answer,'The next model request receives the complete modest answer despite bulky native metadata.');
+  assert.deepEqual(observed.result.qualifications,fullReport.qualifications);
+  assert.equal(observed.result.observationsOmitted,true);
   return response(request,[proposal('finish_task',{summary:'Compared public sources.',files:[],evidence:[observed.operationId]})]);
- },undefined,undefined,undefined,undefined,{researchWebAvailable:()=>true,prepareResearchWeb:async model=>{prepared++;assert.equal(model,binding.model);return binding;},researchWeb:async()=>{calls++;return derivedReport();}});
+ },undefined,undefined,undefined,undefined,{researchWebAvailable:()=>true,prepareResearchWeb:async model=>{prepared++;assert.equal(model,binding.model);return binding;},researchWeb:async()=>{calls++;return fullReport;}});
  try{
   const command={...start('Read public sources.'),model:binding.model};await f.work.command(command);
   await until(async()=>(await f.persistence.work('task',command.taskId))?.status==='completed');
   const attempts=(await f.persistence.work('attempts',command.taskId)).filter(x=>x.adapter==='research_web');assert.equal(attempts.length,1);assert.equal(calls,1);assert.equal(prepared,1);assert.equal(attempts[0]!.outcome,'succeeded');
+  assert.deepEqual(attempts[0]!.result,{...fullReport,evidenceType:'assistant-derived-report',publisherOriginal:false},'Canonical report and raw native metadata remain exact.');
   assert.equal((await f.persistence.work('snapshot')).tasks.length,1,'Research does not create a child task or scheduler job.');
   await f.work.refresh();await new Promise(resolve=>setTimeout(resolve,25));assert.equal(calls,1);assert.deepEqual(f.faults,[]);
  }finally{await f.close();}

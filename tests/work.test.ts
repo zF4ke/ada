@@ -340,13 +340,16 @@ test('model operations can retry beyond three recorded connection failures', asy
   } finally { await f.close(); }
 });
 
-test('a nested delegated task can message its own direct child', async () => {
+test('a persisted legacy nested task can still message its direct child without creating more depth', async () => {
   const f = await fixture();
   try {
     const root = f.work.apply(start('Outer task'))[0]!, rootClaim = f.work.claim()!;
     const parent = f.work.apply(start('Nested parent', { parent: { id: root.id, revision: rootClaim.revision } }))[0]!;
     const claim = f.work.claim()!; assert.equal(claim.taskId, parent.id);
-    const child = f.work.apply(start('Nested child', { parent: { id: parent.id, revision: claim.revision } }))[0]!;
+    assert.throws(()=>f.work.apply(start('New nested child',{parent:{id:parent.id,revision:claim.revision}})),/root/);
+    const legacy = f.work.apply(start('Persisted nested child'))[0]!, db = new Database(f.path);
+    try { db.prepare('UPDATE task SET parent_task_id=? WHERE task_id=?').run(parent.id,legacy.id); } finally { db.close(); }
+    const child = f.work.task(legacy.id)!;
     const attempt = f.work.admit(claim, { ...operation(), adapter: 'send_task_message', request: {
       taskId: child.id, revision: child.revision, parentRevision: claim.revision, message: 'Use this verified observation.' } }, randomUUID()).attempt;
     assert.equal(f.work.coordinate(claim, attempt.id).outcome, 'succeeded');

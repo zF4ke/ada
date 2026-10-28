@@ -338,10 +338,7 @@ export class WorkCoordinator extends EventEmitter {
   async refresh() {
     await this.followSelectedReviewModel();
     if (await this.persistence.work('reviewBlocked')) await this.yieldToConversation();
-    for (const [id, running] of this.active) {
-      const current = await this.persistence.work('task', id);
-      if (!current || current.intent !== 'run' || current.revision !== running.claim.revision) running.abort.abort();
-    }
+    for (const running of this.active.values()) if (!await this.persistence.work('claimValid', running.claim)) running.abort.abort();
     for (const id of this.tools.shellTaskIds()) {
       const current = await this.persistence.work('task', id);
       if (!current || current.intent !== 'run' || ['completed', 'failed', 'stopped', 'recovering'].includes(current.status) ||
@@ -535,16 +532,18 @@ export class WorkCoordinator extends EventEmitter {
     if (changedEvidence) await this.persistence.context('expose', claim, changedEvidence);
     const guidance = taskGuidanceMessage(await this.persistence.work('taskGuidance', task.id));
     const history = hasTaskContextReference(state.messages) ? await this.persistence.work('resolveTaskContext',task.id,state.messages) : state.messages;
+    const delegationBudget = task.purpose === 'owner' ? await this.persistence.work('delegationAvailability', task.id) : undefined;
     const messages: ChatMessage[] = [{ role: 'system', content: taskInstructions(task.purpose) }, { role: 'user', content: task.goal }, ...(guidance ? [guidance] : []), ...contextHistoryForModel(history),
       ...(state.modelCorrection ? [{ role: 'system' as const, content: responseCorrection }, { role: 'user' as const, content: JSON.stringify({ modelResponseFailure: state.modelCorrection }) }] : []),
-      { role: 'user', content: JSON.stringify(knowledgeForModel({ clock: { now: new Date().toISOString(), timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }, adaDevelopment: await this.tools.developmentContext(task.id), availableVisionModels: this.images?.available(task.model) ?? [], previousMemoryInsights, memoryReviewBudget, knowledge: current ? { activation } : { knowledgeOffer: offer, changedEvidence }, originalRequest: offer.source })) }];
+      { role: 'user', content: JSON.stringify(knowledgeForModel({ clock: { now: new Date().toISOString(), timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }, adaDevelopment: await this.tools.developmentContext(task.id), availableVisionModels: this.images?.available(task.model) ?? [], previousMemoryInsights, memoryReviewBudget, delegationBudget, knowledge: current ? { activation } : { knowledgeOffer: offer, changedEvidence }, originalRequest: offer.source })) }];
     const contextTools = knowledgeToolsForOffer(current ? undefined : offer);
     const pluginCatalog = await this.tools.pluginCatalog(), pluginFamilies = await this.tools.pluginFamilies();
     const catalogIdentity = JSON.stringify(pluginCatalog.tools.map(entry => ({ name: entry.name, binding: entry.binding })));
     if (this.pluginCatalogs.has(task.id) && this.pluginCatalogs.get(task.id) !== catalogIdentity) await this.models.releaseSession?.(task.id);
     this.pluginCatalogs.set(task.id, catalogIdentity);
     const eligibleWorkTools = workTools.filter(tool => tool.function.name !== 'research_web' || task.purpose === 'owner' && this.models.researchWebAvailable?.(task.model));
-    const offeredTools = current ? [...eligibleWorkTools, ...(task.purpose === 'memory-review' ? [] : this.tools.pluginSchemas(pluginCatalog)), ...contextTools, knowledgeWriteTool, consolidationTool, ...(task.purpose === 'memory-review' ? [memoryInsightTool] : []), ...delegationTools] : [...contextTools, ...workTools.filter(tool => tool.function.name === 'read_task_history')];
+    const eligibleDelegationTools=delegationTools.filter(tool=>tool.function.name!=='delegate_task'||delegationBudget?.allowed);
+    const offeredTools = current ? [...eligibleWorkTools, ...(task.purpose === 'memory-review' ? [] : this.tools.pluginSchemas(pluginCatalog)), ...contextTools, knowledgeWriteTool, consolidationTool, ...(task.purpose === 'memory-review' ? [memoryInsightTool] : []), ...eligibleDelegationTools] : [...contextTools, ...workTools.filter(tool => tool.function.name === 'read_task_history')];
     const tools = task.purpose === 'memory-review' ? offeredTools.filter(tool => memoryReviewAdapters.has(tool.function.name))
       : current ? taskToolCatalog(offeredTools, await this.persistence.work('discoveredTools', task.id), pluginFamilies) : offeredTools;
     messages[0] = { role: 'system', content: taskInstructions(task.purpose, tools, await this.tools.pluginGuidance(tools.map(tool => tool.function.name))) };
@@ -805,7 +804,8 @@ export class WorkCoordinator extends EventEmitter {
           }
           if (proposal.name === 'discover_tools') {
             if (state.proposals!.length !== 1) throw new Error('Discover tools separately so their schemas are available before proposing actions.');
-            resolveToolDiscovery(proposal.arguments, registeredDeferredTools(pluginFamilies), pluginFamilies); resources = [];
+            const delegation = await this.persistence.work('delegationAvailability', task.id);
+            resolveToolDiscovery(proposal.arguments, registeredDeferredTools(pluginFamilies).filter(name=>name!=='delegate_task'||delegation.allowed), pluginFamilies); resources = [];
           }
           else if (proposal.name === 'revise_knowledge') { prepareKnowledgeRevision(proposal.arguments); resources = []; }
           else if (proposal.name === 'consolidate_knowledge') { validateConsolidation(proposal.arguments); resources = []; }
@@ -901,7 +901,8 @@ export class WorkCoordinator extends EventEmitter {
             if (state.proposals!.length !== 1) throw new Error('Finish separately after all other tools have returned.');
             const evidence = proposal.arguments.evidence as string[];
             const history = await this.persistence.work('attempts', task.id);
-            validateCompletionEvidence(history, evidence);
+            const children = await this.persistence.work('childCompletionState', task.id);
+            validateCompletionEvidence(history, evidence, proposal.arguments.outcome !== 'blocked' && children.requiresOwnedVerification);
           }
           if (proposal.name === 'create_checkpoint') {
             if (state.proposals!.length !== 1) throw new Error('Create a checkpoint separately from other operations.');
@@ -1090,8 +1091,7 @@ export class WorkCoordinator extends EventEmitter {
       const children = await this.persistence.work('children', task.id);
       if (children.some(child => child.needsAttention) || children.every(child => child.status === 'completed')) await this.persistence.work('wake', task.id, task.revision);
     }
-    for (const task of tasks) if (task.children &&
-      tasks.filter(child => child.parentId === task.id).every(child => child.status === 'completed')) await this.persistence.work('wake', task.id, task.revision);
+    for (const task of tasks) if (task.children && !(await this.persistence.work('childCompletionState', task.id)).blocked) await this.persistence.work('wake', task.id, task.revision);
   }
   /** Finish current steps without starting another. Owner controls remain writable. */
   async suspend() {

@@ -20,6 +20,8 @@ Tool rows show an icon, a readable name and a short command or target. Open a ro
 
 Subtasks start expanded. Choose their **Subtasks** heading to hide or show the child rows. Collapsing the list keeps the work running.
 
+Simple steps stay inside one task. When independent work helps, the root task can own up to three unfinished workers. Those workers cannot create more subtasks. If a worker fails, Ada must cover its missing work directly or correct that worker, rather than build a replacement tree.
+
 Completed calls have no status marker. Running, requested and unsuccessful calls show their status beside the command.
 
 In Tasks, **Dismissed** opens hidden tasks. Search their goals, waiting reasons, result summaries or delivered file names. **Restore task** returns one to the task list without resuming or stopping it. **Back to tasks** returns to the regular list. Conversation has its own dismissed-message history.
@@ -45,9 +47,9 @@ Requested ongoing monitoring can wait quietly between checks. Ada saves a short 
 ## Change direction
 
 - **Steer** changes the goal while retaining unchanged requirements.
-- **Pause** suspends work at a safe boundary.
+- **Pause** suspends this task and its unfinished descendants at a safe boundary.
 - **Stop** records that further execution must end and cancels owned processes.
-- **Resume** explicitly starts stopped or paused work again.
+- **Resume** starts this task again and restores inherited pauses. Separately paused or stopped child work keeps its own controls.
 
 Stop survives restart. It cannot undo an external action that already happened. Uncertain effects remain recorded so Ada can inspect them before repeating anything.
 

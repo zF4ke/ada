@@ -15,7 +15,7 @@ Completed & Ada accepted a result with its recorded evidence.\\
 Failed or blocked & The requested result was not achieved.\\
 \end{choices}
 \sub{Change direction without losing the job}
-\textbf{Steer} changes the goal while keeping unchanged requirements. \textbf{Pause} suspends work at a safe boundary. \textbf{Stop} records that execution must end and cancels owned processes. \textbf{Resume} explicitly starts paused or stopped work again.
+\textbf{Steer} changes the goal while keeping unchanged requirements. \textbf{Pause} suspends this task and unfinished descendants at a safe boundary. \textbf{Stop} ends execution and cancels owned processes. \textbf{Resume} restarts this task and restores inherited pauses. Separately paused or stopped children keep their own controls.
 
 Stop survives restart. It cannot undo an external action that already happened. An uncertain effect stays recorded so Ada can inspect it before repeating the action.
 
@@ -23,7 +23,7 @@ When Ada asks a question, answer in chat or use the task's answer form. Waiting 
 
 Monitoring waits quietly between checks. Restart-safe deadlines release workers without idle model calls. Stop and Pause still apply. Waking means check again, not that new activity occurred.
 
-In Tasks, use \textbf{Dismissed} to search hidden goals, waiting reasons, result summaries and delivered file names. \textbf{Restore task} returns a task to the list without changing its execution. \textbf{Back to tasks} returns to the regular list.
+In Tasks, use \textbf{Dismissed} to search hidden goals, waiting reasons, results and file names. \textbf{Restore task} returns one to the list without changing its execution. \textbf{Back to tasks} opens the regular list.
 
 \manualpage{Follow up without starting over}{Keep the original answer and reuse the work behind it.}
 \sub{Ask about the result}
@@ -59,6 +59,8 @@ The indicator beside Send or Stop shows available capacity and the current estim
 
 Input planning reserves room for a response and protocol overhead. That reserve is not a model output ceiling. An explicitly configured output limit is a separate setting.
 \sub{Watch for useful progress}
+Simple steps stay inside one task. A root task can own up to three unfinished workers for independent work. Workers cannot create more subtasks. If one fails, Ada must finish its missing work directly or correct that worker, rather than build a replacement tree.
+
 A long task should name the actual stage, show elapsed time and keep Stop usable. A retry should explain its cause and countdown. Supplied reasoning can help, but an empty ``Thinking'' panel is not enough feedback.
 
 A yielded command keeps one owned process session. Ada polls that session for new output or completion. It should not start another copy of the command to find out whether the first one finished.

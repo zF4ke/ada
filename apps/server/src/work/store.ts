@@ -2,7 +2,7 @@ import { parseOwnerAnswer, taskQuestion } from '../../../../packages/protocol/sr
 import type Database from 'better-sqlite3';
 import { createHash, randomUUID } from 'node:crypto';
 import { CommandError } from '../../../../packages/protocol/src/index.ts';
-import { validateDelegation } from './delegation.ts';
+import { validateDelegation, delegationPolicy } from './delegation.ts';
 import Ajv from 'ajv';
 import { memoryReviewAdapters } from '../knowledge/review-jobs.ts';
 import { ReviewPolicy } from '../knowledge/review-policy.ts';
@@ -132,6 +132,49 @@ export class WorkStore {
     this.db.prepare('DELETE FROM task_dependency WHERE task_id=?').run(id);
     for (const prerequisite of dependencies) this.db.prepare('INSERT INTO task_dependency VALUES(?,?)').run(id, prerequisite);
   }
+  private ownedDescendants(taskId: string) {
+    return (this.db.prepare(`WITH RECURSIVE owned(id,depth) AS (
+      SELECT task_id,1 FROM task WHERE parent_task_id=? UNION ALL SELECT t.task_id,o.depth+1 FROM task t JOIN owned o ON t.parent_task_id=o.id
+    ) SELECT id FROM owned ORDER BY depth,id`).all(taskId) as {id:string}[]).map(row=>this.requireTask(row.id));
+  }
+  private blockedAncestor(taskId: string) {
+    return Boolean(this.db.prepare(`WITH RECURSIVE ancestors(id,parent,intent,status) AS (
+      SELECT p.task_id,p.parent_task_id,p.intent,p.status FROM task t JOIN task p ON p.task_id=t.parent_task_id WHERE t.task_id=?
+      UNION ALL SELECT p.task_id,p.parent_task_id,p.intent,p.status FROM task p JOIN ancestors a ON p.task_id=a.parent
+    ) SELECT 1 FROM ancestors WHERE intent<>'run' OR status IN ('completed','failed','stopped') LIMIT 1`).get(taskId));
+  }
+  delegationAvailability(taskId: string) {
+    const task=this.requireTask(taskId),maximum=delegationPolicy.maximumActiveChildren;
+    if(task.parentId||task.purpose!=='owner')return{role:task.parentId?'worker':'automatic',parentTaskId:task.parentId,allowed:false,occupiedSlots:0,maximum,reason:'Only the owner root task can create children. Handle this part inline or ask the root to repartition it.'};
+    const occupiedSlots=(this.db.prepare(`WITH RECURSIVE owned(id) AS (
+      SELECT task_id FROM task WHERE parent_task_id=? UNION ALL SELECT t.task_id FROM task t JOIN owned o ON t.parent_task_id=o.id
+    ) SELECT count(*) AS n FROM task t JOIN owned o ON o.id=t.task_id WHERE t.status NOT IN ('completed','stopped')
+      OR EXISTS(SELECT 1 FROM operation p JOIN operation_attempt a USING(operation_id) WHERE p.task_id=t.task_id AND
+        (a.released=0 OR EXISTS(SELECT 1 FROM resource_claim r WHERE r.attempt_id=a.attempt_id)))`).get(task.id) as {n:number}).n;
+    const allowed=task.intent==='run'&&!terminal(task)&&task.status!=='recovering'&&occupiedSlots<maximum;
+    return{role:'root',parentTaskId:null,allowed,occupiedSlots,maximum,reason:allowed?'Keep simple or tightly coupled work inline. Delegate only a substantial independent outcome.':occupiedSlots>=maximum?'The root already owns its active child budget. Integrate or finish existing work, wait for children, or continue inline.':'The owner root is paused, stopped, complete or reconciling execution.'};
+  }
+  private requireDelegation(taskId: string) {
+    const budget=this.delegationAvailability(taskId);if(!budget.allowed)conflict(budget.reason);return budget;
+  }
+  private pauseOrigin(task: Task) {
+    const pause=this.db.prepare("SELECT revision FROM task_transition WHERE task_id=? AND kind='task.pause' ORDER BY sequence DESC LIMIT 1").get(task.id) as {revision:number}|undefined;
+    if(!pause)return undefined;
+    const command=this.db.prepare(`SELECT c.receipt FROM task_command c,json_each(c.receipt) item
+      WHERE json_extract(item.value,'$.id')=? AND json_extract(item.value,'$.revision')=? AND json_extract(item.value,'$.intent')='pause'
+      ORDER BY c.rowid DESC LIMIT 1`).get(task.id,pause.revision) as {receipt:string}|undefined;
+    return command?(JSON.parse(command.receipt) as Task[])[0]?.id:undefined;
+  }
+  private resumeInheritedChildren(root: Task, changed: Task[]) {
+    const eligibleOrigins=new Set<string>([root.id]);let parent=root.parentId;
+    while(parent){const ancestor=this.requireTask(parent);if(ancestor.intent==='run'&&!terminal(ancestor))eligibleOrigins.add(ancestor.id);parent=ancestor.parentId;}
+    for(const child of this.ownedDescendants(root.id)){
+      if(child.intent!=='pause'||terminal(child)||this.blockedAncestor(child.id))continue;
+      const origin=this.pauseOrigin(child);if(!origin||origin===child.id||!eligibleOrigins.has(origin))continue;
+      const question=taskQuestion(child);
+      changed.push(this.change(child,'task.resumed',{intent:'run',generation:null,status:this.hasUnreleased(child.id)?'recovering':question?'waiting':'ready',waitReason:question?.question??null}));
+    }
+  }
   apply(command: TaskCommand, purpose: 'owner' | 'memory-review' = 'owner'): Task[] {
     if (!['owner', 'memory-review'].includes(purpose)) invalid('Invalid work purpose.');
     if (!command || !uuid(command.commandId) || !uuid(command.taskId)) invalid('Invalid task command identity.');
@@ -156,6 +199,7 @@ export class WorkStore {
         if (command.parent) {
           const parent = this.requireTask(command.parent.id);
           if (parent.revision !== command.parent.revision || parent.intent !== 'run' || terminal(parent)) conflict('The parent task is no longer eligible to create child work.');
+          this.requireDelegation(parent.id);
         }
         const now = new Date().toISOString();
         this.db.prepare(`INSERT INTO task(task_id,parent_task_id,source_command_id,goal,model,intent,status,revision,created_at,updated_at,purpose)
@@ -186,6 +230,7 @@ export class WorkStore {
             status: this.hasUnreleased(task.id) ? 'recovering' : 'ready', waitReason: null,
           }));
         } else if (command.kind === 'resume') {
+          if(this.blockedAncestor(task.id))conflict('Resume the paused or stopped ancestor before this child.');
           if (command.model !== undefined && (typeof command.model !== 'string' || !command.model.trim() || command.model.length > 256 || command.model === 'local/toolkit')) invalid('Choose a model for resumed work.');
           const model = task.model === 'local/toolkit' ? task.model : command.model ?? task.model;
           const prior = task.continuation as { version?: number; stage?: string; [key: string]: unknown } | null;
@@ -200,17 +245,16 @@ export class WorkStore {
           changed.push(this.change(task, 'task.resumed', { intent: 'run', generation: null,
             ...(changedModel ? { model, continuation } : {}),
             status: task.status === 'completed' ? 'completed' : this.hasUnreleased(task.id) ? 'recovering' : question ? 'waiting' : 'ready', waitReason: question?.question ?? null }));
+          if(!terminal(task))this.resumeInheritedChildren(this.requireTask(task.id),changed);
         } else {
-          const descendants = command.kind === 'stop' ? this.db.prepare(`WITH RECURSIVE owned(id) AS (
-            SELECT task_id FROM task WHERE parent_task_id=? UNION ALL SELECT t.task_id FROM task t JOIN owned o ON t.parent_task_id=o.id
-          ) SELECT id FROM owned`).all(task.id) as { id: string }[] : [];
-          for (const target of [task, ...descendants.map(row => this.requireTask(row.id))]) {
-            if (target.status === 'completed') {
+          for (const target of [task, ...this.ownedDescendants(task.id)]) {
+            if (terminal(target)) {
               // Keep the completed result, but honor explicit controls on its pending answer.
-              if (target.id === task.id && target.intent !== command.kind)
+              if (target.id === task.id && target.status!=='stopped' && target.intent !== command.kind)
                 changed.push(this.change(target, `task.${command.kind}`, { intent: command.kind }));
               continue;
             }
+            if(target.intent==='stop'||command.kind==='pause'&&target.id!==task.id&&target.intent!=='run')continue;
             const unsettled = command.kind === 'stop' ? this.hasCleanupPending(target.id) : this.hasUnreleased(target.id);
             changed.push(this.change(target, `task.${command.kind}`, { intent: command.kind, generation: null,
               status: unsettled ? 'recovering' : command.kind === 'stop' ? 'stopped' : 'waiting',
@@ -296,7 +340,7 @@ export class WorkStore {
       const task = this.requireTask(id), continuation = task.continuation as { result?: unknown; blocked?: boolean; children?: boolean; resources?: boolean } | null;
       return { id, goal: task.goal, revision: task.revision, intent: task.intent, status: task.status, waitReason: task.waitReason,
         needsAttention: terminal(task) && task.status !== 'completed' || task.intent !== 'run' || task.status === 'waiting' && !continuation?.children && !continuation?.resources,
-        result: task.status === 'completed' ? continuation?.result ?? null : null };
+        result: terminal(task) ? continuation?.result ?? null : null };
     });
   }
   coordinate(claim: TaskClaim, attemptId: string) {
@@ -309,6 +353,7 @@ export class WorkStore {
       const task = this.current(claim);
       let result: unknown;
       if (attempt.adapter === 'delegate_task') {
+        this.requireDelegation(task.id);
         const request = attempt.request as { goal: string; dependencies?: string[] };
         for (const id of request.dependencies ?? []) if (this.requireTask(id).parentId !== task.id) invalid('A delegated dependency must be a direct child of this task.');
         const child = this.apply({ kind: 'start', commandId: attempt.id, taskId: randomUUID(), goal: request.goal, model: task.model,
@@ -453,6 +498,10 @@ export class WorkStore {
       const candidate = this.db.prepare(`SELECT t.task_id AS id FROM task t WHERE t.intent='run' AND t.status='ready' AND t.worker_generation IS NULL
         AND t.task_id NOT IN (SELECT value FROM json_each(?))
         AND NOT EXISTS(SELECT 1 FROM control_hold h WHERE h.task_id=t.task_id)
+        AND NOT EXISTS(WITH RECURSIVE ancestors(id,parent,intent,status) AS (
+          SELECT p.task_id,p.parent_task_id,p.intent,p.status FROM task p WHERE p.task_id=t.parent_task_id
+          UNION ALL SELECT p.task_id,p.parent_task_id,p.intent,p.status FROM task p JOIN ancestors a ON p.task_id=a.parent
+        ) SELECT 1 FROM ancestors WHERE intent<>'run' OR status IN ('completed','failed','stopped'))
         AND NOT (coalesce(t.wait_reason,'')='${completionInputWaitReason}' AND ${pendingCompletionInputSql})
         AND NOT EXISTS(SELECT 1 FROM task_dependency d JOIN task p ON p.task_id=d.prerequisite_id WHERE d.task_id=t.task_id AND p.status<>'completed')
         AND NOT EXISTS(SELECT 1 FROM operation o JOIN operation_attempt a USING(operation_id) WHERE o.task_id=t.task_id
@@ -466,11 +515,14 @@ export class WorkStore {
       return { taskId: task.id, revision: task.revision, generation: task.generation! };
     })();
   }
+  private claimedTask(claim: TaskClaim) {
+    const task = this.task(claim.taskId);
+    return task?.intent === 'run' && task.status === 'running' && task.revision === claim.revision && task.generation === claim.generation &&
+      !this.db.prepare('SELECT 1 FROM control_hold WHERE task_id=?').get(task.id) && !this.blockedAncestor(task.id) ? task : undefined;
+  }
+  claimValid(claim: TaskClaim) { return Boolean(this.claimedTask(claim)); }
   private current(claim: TaskClaim) {
-    const task = this.requireTask(claim.taskId);
-    if (task.intent !== 'run' || task.status !== 'running' || task.revision !== claim.revision || task.generation !== claim.generation ||
-      this.db.prepare('SELECT 1 FROM control_hold WHERE task_id=?').get(task.id)) conflict('The task claim is stopped, held, or superseded.');
-    return task;
+    return this.claimedTask(claim) ?? conflict('The task claim is stopped, held, or superseded by an ancestor control.');
   }
   attempt(id: string): WorkAttempt | undefined {
     const row = this.db.prepare(`${attemptQuery} WHERE a.attempt_id=?`).get(id) as Omit<WorkAttempt, 'released' | 'request' | 'result'> & { released: number; request: string; result: string } | undefined;
@@ -508,7 +560,8 @@ export class WorkStore {
       if (task.purpose === 'memory-review' || attempt.adapter !== 'discover_tools' || attempt.taskId !== task.id) invalid('Tool discovery is unavailable for this task.');
       if (attempt.outcome === 'succeeded' && attempt.released) return attempt;
       this.markSent(claim, attemptId);
-      const result = resolveToolDiscovery(attempt.request, registeredDeferredTools(plugins), plugins);
+      const eligible=registeredDeferredTools(plugins).filter(name=>name!=='delegate_task'||this.delegationAvailability(task.id).allowed);
+      const result = resolveToolDiscovery(attempt.request, eligible, plugins);
       return this.observe({ id: randomUUID(), attemptId, outcome: 'succeeded', released: true, result });
     })();
   }
@@ -562,10 +615,16 @@ export class WorkStore {
   waitForChildren(claim: TaskClaim, continuation: unknown) {
     return this.db.transaction(() => {
       const task = this.current(claim);
-      if (!this.db.prepare("SELECT 1 FROM task WHERE parent_task_id=? AND status<>'completed' LIMIT 1").get(task.id)) return false;
+      if (!this.childCompletionState(task.id).blocked) return false;
       this.change(task, 'task.child-wait', { status: 'waiting', generation: null, continuation, waitReason: 'Waiting for child work.' });
       return true;
     })();
+  }
+  childCompletionState(taskId: string) {
+    this.requireTask(taskId);
+    const children=this.ownedDescendants(taskId);
+    const blocked=children.some(child=>!terminal(child)||child.intent==='pause'||this.hasUnreleased(child.id)||Boolean(this.db.prepare('SELECT 1 FROM resource_claim r JOIN operation_attempt a ON a.attempt_id=r.attempt_id JOIN operation o USING(operation_id) WHERE o.task_id=? LIMIT 1').get(child.id)));
+    return{blocked,requiresOwnedVerification:children.some(child=>child.status==='failed'||child.status==='stopped')};
   }
   private selectedReviewConfiguration() {
     const row = this.db.prepare('SELECT value FROM model_configuration WHERE singleton=1').get() as { value: string } | undefined;
@@ -617,6 +676,7 @@ export class WorkStore {
       }
       this.requireReviewSelection(this.current(claim));
       // Retrying belongs to the coordinator. This admission never invents a replacement attempt.
+      if(operation.adapter==='delegate_task')this.requireDelegation(claim.taskId);
       const budget = this.reviewBudget(claim.taskId);
       if (operation.adapter === 'model' && budget && budget.used >= budget.limit) invalid('This automatic review reached its batch call limit.');
       if (prior) conflict('This operation already has an attempt. Reconcile it before retry admission.');
@@ -711,7 +771,7 @@ export class WorkStore {
       const task = this.current(claim);
       if (this.hasUnreleased(task.id, status === 'ready' || status === 'waiting') || this.db.prepare(`SELECT 1 FROM operation_attempt a
         JOIN operation o USING(operation_id) WHERE o.task_id=? AND o.task_revision=? AND a.outcome IN ('pending','uncertain') LIMIT 1`).get(task.id, task.revision)) conflict('Resolve all operations before advancing the task.');
-      if (status === 'completed' && this.db.prepare("SELECT 1 FROM task WHERE parent_task_id=? AND status<>'completed' LIMIT 1").get(task.id)) conflict('Resolve owned child work before completing its parent.');
+      if (status === 'completed' && this.childCompletionState(task.id).blocked) conflict('Resolve active, paused or unreleased child work before completing its parent.');
       if (['completed', 'failed'].includes(status) && hasPendingCompletionInput(this.db, task)) {
         return this.change(task, 'task.advanced', { status: 'ready', continuation: deferredCompletion(continuation), generation: null,
           waitReason: completionInputWaitReason });
