@@ -8,8 +8,9 @@ const popupUrl = 'ada://app/index.html?reminders';
 const width = 360, inset = 16, maxCards = 4, fadeMs = 140;
 
 /**
- * Ada's own corner popup for reminders. It never takes focus, so it can appear over
- * other work while Ada is hidden. Windows banners are not used.
+ * Ada's own corner popup for reminders. It appears without taking focus, over other work
+ * while Ada is hidden. It stays focusable: Windows lets Ada come forward only after a click
+ * that activates one of its windows. Windows banners are not used.
  */
 export function createReminderPopups(scale: () => number, open: (card: ReminderCard) => void) {
   let popup: BrowserWindow | undefined, loading: Promise<BrowserWindow> | undefined;
@@ -46,7 +47,7 @@ export function createReminderPopups(scale: () => number, open: (card: ReminderC
   const create = () => loading ??= (async () => {
     const view = new BrowserWindow({
       width, height: 120, show: false, frame: false, resizable: false, movable: false, minimizable: false, maximizable: false,
-      fullscreenable: false, skipTaskbar: true, focusable: false, alwaysOnTop: true, title: 'Ada reminder', backgroundColor: '#0a0a0a',
+      fullscreenable: false, skipTaskbar: true, alwaysOnTop: true, title: 'Ada reminder', backgroundColor: '#0a0a0a',
       // A hidden popup must keep rendering so the next reminder can measure itself before it appears.
       webPreferences: { preload: join(__dirname, 'reminder-popup-preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false, backgroundThrottling: false },
     });
@@ -67,7 +68,8 @@ export function createReminderPopups(scale: () => number, open: (card: ReminderC
   ipcMain.handle('ada:reminder-popup-dismiss', (event, id: unknown) => { guard(event); if (typeof id === 'string') remove(id); });
   ipcMain.handle('ada:reminder-popup-open', (event, id: unknown) => {
     guard(event); const card = cards.find(item => item.id === id);
-    if (card) { remove(card.id); open(card); }
+    // Bring Ada forward while this click still holds the foreground, then hide the card.
+    if (card) { open(card); remove(card.id); }
   });
   ipcMain.handle('ada:reminder-popup-resize', (event, height: unknown) => {
     guard(event);
