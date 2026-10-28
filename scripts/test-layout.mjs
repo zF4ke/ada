@@ -586,14 +586,14 @@ try {
   await page.getByRole('dialog', { name: /^(Models|Settings)$/ }).waitFor({ state: 'hidden' });
   await page.locator('.model-trigger').click();
   await page.getByRole('button', { name: 'Test selected model', exact: true }).waitFor();
-  assert.equal(await page.locator('.model-option[data-model="openrouter/free"] .model-score').innerText(), 'Unscored', 'A dynamic router has no fixed model intelligence score');
+  assert.equal(await page.locator('.model-option[data-model="openrouter/free"] .model-score [aria-label="No published score"]').count(), 1, 'A dynamic router has no fixed model intelligence score');
   assert.equal(await page.locator('.model-option[data-model="z-ai/glm-5.3-flash"] .model-score').innerText(), '33.7', 'Reported scores remain visible when optional benchmark metadata is absent');
   assert.equal(await page.getByRole('button', { name: 'Refresh', exact: true }).count(), 0);
   assert.equal(await page.getByRole('button', { name: 'Close model settings', exact: true }).count(), 0);
   assert.equal(await page.locator('.model-option').first().locator('.model-price-input').innerText(), '$0', 'Known free prices remain explicit zeroes');
-  assert.equal(await page.locator('.model-option').nth(1).locator('.model-price').innerText(), 'Not published', 'Missing prices are not presented as zero');
+  assert.equal(await page.locator('.model-option[data-model="z-ai/glm-5.3-flash"] .model-price').innerText(), '—', 'Missing prices are not presented as zero');
   const selectionFrames = await page.evaluate(async () => {
-    document.querySelectorAll('.model-option')[1].click();
+    document.querySelector('.model-option[data-model="z-ai/glm-5.3-flash"]').click();
     const frames = [];
     for (let index = 0; index < 32; index++) {
       await new Promise(requestAnimationFrame);
