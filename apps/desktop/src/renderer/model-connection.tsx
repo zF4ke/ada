@@ -24,7 +24,7 @@ export function ModelConnections({ state, busy, setState, action, save }: { stat
     <section className="provider-connection" aria-label="OpenCode connection">
       <div className="provider-heading"><BrandIcon brand="opencode" compact /><h4>OpenCode</h4><ConnectionStatus connected={Boolean(connections?.zen)} /></div>
       <ProviderKeyForm provider="Zen" configured={Boolean(connections?.zen)} busy={busy} allowed={accepted} action={action} save={async key => setState(await window.ada.connectZen(key, state.zenPolicy!.revision))}>
-        <label className="data-use"><input type="checkbox" role="switch" className="ui-switch" checked={accepted} disabled={savingPolicy || !state.zenPolicy} aria-busy={savingPolicy} onChange={event => {
+        <label className="data-use"><input type="checkbox" role="switch" className="ui-switch" checked={accepted} disabled={busy || savingPolicy || !state.zenPolicy} aria-busy={savingPolicy} onChange={event => {
           const revision = event.target.checked ? state.zenPolicy!.revision : '';
           if (connections?.zen) {
             setSavingPolicy(true); setPolicyError('');
