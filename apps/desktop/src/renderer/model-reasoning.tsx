@@ -17,7 +17,7 @@ export function ModelReasoning({ state, busy, save }: { state: ModelState; busy:
   const metadata = state.catalog.find(model => model.id === selected);
   const efforts = modelReasoningEffortsFor(metadata, route);
   if (!codex && !efforts.length) return null;
-  const options = codex ? codexEffortsFor(selected).map(value => ({ value, label: value.charAt(0).toUpperCase() + value.slice(1) })) :
+  const options = codex ? codexEffortsFor(selected, metadata).map(value => ({ value, label: value.charAt(0).toUpperCase() + value.slice(1) })) :
     [{ value: providerDefault, label: 'Provider default' }, ...efforts.map(value => ({ value, label: labels[value] }))];
   const selectedTier = codex ? route.effort ?? 'medium' : route.reasoningEffort ?? providerDefault;
   function change(value: string) {

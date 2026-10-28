@@ -71,9 +71,11 @@ export function KnowledgeInspector({ id, revisionId, sequence, onClose }: { id: 
         {value.error ? <InlineNotice tone="danger">{value.error}</InlineNotice> : ['pending', 'interpreting', 'captured'].includes(value.handling) &&
           <p className="knowledge-status">{value.handling === 'captured' ? 'Saved without interpretation.' : value.handling === 'interpreting' ? 'Interpreting' : 'Saved. Interpretation pending.'}</p>}
         </div>
-        {view === 'history' && <KnowledgeHistory recordId={value.source.recordId} sequence={sequence} />}
-        {view === 'processing' && <KnowledgeProcessing recordId={value.source.recordId} />}
-        {view === 'connections' && <KnowledgeNeighborhoodView rootId={value.source.recordId} sequence={sequence} />}
+        {view !== 'content' && <div className="knowledge-tab-body">
+          {view === 'history' && <KnowledgeHistory recordId={value.source.recordId} sequence={sequence} />}
+          {view === 'processing' && <KnowledgeProcessing recordId={value.source.recordId} />}
+          {view === 'connections' && <KnowledgeNeighborhoodView rootId={value.source.recordId} sequence={sequence} />}
+        </div>}
       </>}
       {value && !deleting && !deleted && <div className="knowledge-delete-action"><button ref={deleteTrigger} onClick={() => setDeleting(true)}>Delete source…</button></div>}
       <AnimatePresence>{deleting && value && <KnowledgeDeletion root={value.source.recordId} onDeleted={() => { setDeleted(true); setError(undefined); }} onCancel={() => {

@@ -68,6 +68,8 @@
 .compose-area > .inline-notice { margin-inline: var(--space-6); }
 .notice-symbol { display: grid; flex: 0 0 18px; place-items: center; width: 18px; height: 20px; color: var(--text-warning); }
 .inline-notice-danger .notice-symbol { color: var(--text-danger); }
+/* An action makes the body taller than one line; keep the icon on the text's center. */
+.inline-notice:has(> .notice-body > button) { align-items: center; }
 .notice-symbol .ui-icon { width: 18px; height: 18px; stroke-width: 2.4; }
 .notice-body { display: flex; flex: 1; min-width: 0; align-items: center; justify-content: space-between; gap: 12px; line-height: 20px; overflow-wrap: anywhere; }
 .inline-notice button { flex: none; background: #ffffff0d; border: 1px solid #ffffff1b; color: var(--text-primary); padding: 4px 9px; border-radius: 6px; text-decoration: none; }
