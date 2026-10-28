@@ -7,6 +7,23 @@ import { randomUUID } from 'node:crypto';
 import { WindowsProcess, processEnvironment } from '../apps/server/src/work/process.ts';
 import { powershellCommand } from '../apps/server/src/work/shell-command.ts';
 
+test('task shell preserves Unicode through native pipelines and respects an explicit encoding override', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'Ada shell native pipeline '));
+  const runner = new WindowsProcess(resolve('dist/server/AdaJob.exe'));
+  const content = 'ação β 日本語';
+  const node = process.execPath.replaceAll("'", "''");
+  const pipeline = `'${content}' | & '${node}' -e 'process.stdin.pipe(process.stdout)'`;
+  try {
+    for (const ascii of [false, true]) {
+      const script = `${ascii ? '$OutputEncoding = [System.Text.Encoding]::ASCII\n' : ''}${pipeline}`;
+      const result = await runner.run({ attempt: randomUUID(), cwd: root, ...powershellCommand(script), environment: processEnvironment() }, new AbortController().signal, async () => true);
+      assert.equal(result.released, true);
+      assert.equal(result.exitCode, 0, result.stderr);
+      assert.equal(result.stdout.trim(), ascii ? content.replace(/[^\x00-\x7f]/gu, '?') : content);
+    }
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
 test('task shell reads BOMless UTF-8 by default and preserves explicit legacy and UTF-16 decoding', async () => {
   const root = await mkdtemp(join(tmpdir(), 'Ada shell file encoding '));
   const runner = new WindowsProcess(resolve('dist/server/AdaJob.exe'));
