@@ -19,7 +19,7 @@ async function checkPublicHost(host:string,signal:AbortSignal,resolver:PublicRes
       onAbort=()=>reject(signal.reason);signal.addEventListener('abort',onAbort,{once:true});if(signal.aborted)onAbort();
     })]);
     signal.throwIfAborted();
-    if(!addresses.length||addresses.some(address=>!publicAddress(address)))throw new Error('The indexed host does not resolve exclusively to public addresses.');
+    if(!addresses.length||addresses.some(address=>!publicAddress(address)))throw new Error('The document host does not resolve exclusively to public addresses.');
   }finally{signal.removeEventListener('abort',onAbort);}
 }
 
@@ -37,6 +37,14 @@ export function publicDocumentUrl(value: string): string | undefined {
       /(^|\.)(localhost|local|internal|home|lan|test|example|invalid|onion|arpa)$/.test(host)) return;
     url.hash = ''; return url.href;
   } catch { return; }
+}
+
+/** Validate supplied public destinations before disclosing them to a remote reader. DNS is not pinned. */
+export async function assertPublicDocumentUrl(value: string, signal: AbortSignal, resolver: PublicResolver = resolvePublic): Promise<string> {
+  const normalized = publicDocumentUrl(value);
+  if (!normalized) throw new Error('Public reading requires public HTTPS document URLs without credentials or query parameters.');
+  await checkPublicHost(new URL(normalized).hostname, signal, resolver);
+  return normalized;
 }
 
 /** Only URLs returned by an admitted search in this task may leave Ada for hosted reading. */
@@ -62,7 +70,7 @@ export function indexedPublicDocuments(results: unknown[], requested: string[]):
 
 export async function readHostedDocument(target: string, signal: AbortSignal, fetcher: typeof fetch, maximumBytes: number, resolver:PublicResolver=resolvePublic) {
   const normalized = publicDocumentUrl(target); if (!normalized) throw new Error('This URL is ineligible for hosted public reading.');
-  await checkPublicHost(new URL(normalized).hostname,signal,resolver);
+  await assertPublicDocumentUrl(normalized,signal,resolver);
   const transportUrl = `https://r.jina.ai/${normalized}`;
   const response = await fetcher(transportUrl, { method: 'GET', redirect: 'error', credentials: 'omit', signal,
     headers: { Accept: 'application/json', 'X-Remove-Selector': 'nav,[role="navigation"],[role="banner"],[role="contentinfo"]',

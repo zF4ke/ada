@@ -4,7 +4,7 @@ import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import type { CodexEffort, ModelUsage } from '../../../../packages/protocol/src/models.ts';
 import { codexEfforts } from '../../../../packages/protocol/src/models.ts';
-import { publicDocumentUrl } from '../work/public-reader.ts';
+import { assertPublicDocumentUrl, publicDocumentUrl, type PublicResolver } from '../work/public-reader.ts';
 import { CodexClient, launchPublicWebCodex, record, type RpcObject } from './client.ts';
 import { discoverCodex } from './discovery.ts';
 import { minimalCodexConfig } from './session.ts';
@@ -57,13 +57,24 @@ export const publicWebCodexConfig = { ...minimalCodexConfig, web_search: 'live',
 /** A bounded public read using the caller's exact subscription route. It never retains knowledge. */
 export class CodexPublicWeb {
   constructor(private readonly directory: string, private readonly launch: (cwd: string, model: string, signal: AbortSignal) => Promise<CodexClient> = launchPublicWebCodex,
-    private readonly deadlineMs = 180_000) {}
+    private readonly deadlineMs = 180_000, private readonly resolver?: PublicResolver) {}
 
   async run(route: ResearchWebRoute, request: ResearchWebRequest, signal: AbortSignal): Promise<ResearchWebResult> {
     signal.throwIfAborted();
     if (!route.model || route.model.length > 200 || /[\u0000-\u001f]/.test(route.model) || route.serviceTier !== 'default' || !codexEfforts.includes(route.effort)) throw new Error('The selected Codex research route is invalid.');
     if (typeof request.question !== 'string' || !request.question.trim() || request.question.length > 8000 || request.urls && (!Array.isArray(request.urls) || request.urls.length > 8 || request.urls.some(url => typeof url !== 'string' || url.length > 2000 || !publicDocumentUrl(url)))) throw new Error('Public research requires a bounded question and public HTTPS document URLs without credentials or query parameters.');
+    const literals = [...request.question.matchAll(/\b(?:[a-z][a-z0-9+.-]*:\/{1,2}|(?:file|mailto|data|javascript|blob|about):)[^\s<>"'`]+/gi)].map(match => match[0].replace(/[)\]}>.,;!?]+$/, ''));
+    const supplied = [...(request.urls ?? []), ...literals];
+    if (supplied.some(url => url.length > 2000 || !publicDocumentUrl(url))) throw new Error('Public research accepts only public HTTPS document URLs without credentials or query parameters.');
+    const destinations = [...new Set(supplied.map(url => publicDocumentUrl(url)!))];
+    if (destinations.length > 8) throw new Error('Public research accepts at most eight supplied document URLs.');
+    if (destinations.length) {
+      const lookupSignal = AbortSignal.any([signal, AbortSignal.timeout(Math.min(5000, this.deadlineMs))]);
+      await Promise.all(destinations.map(url => assertPublicDocumentUrl(url, lookupSignal, this.resolver)));
+    }
+    signal.throwIfAborted();
     const input = structuredClone(request), selected = structuredClone(route);
+    if (input.urls) input.urls = input.urls.map(url => publicDocumentUrl(url)!);
     const root = resolve(this.directory); await mkdir(root, { recursive: true });
     const cwd = await mkdtemp(join(root, 'public-web-'));
     let client: CodexClient | undefined, threadId: string | undefined, turnId: string | undefined, failed: Error | undefined;
@@ -174,7 +185,7 @@ export class CodexPublicWeb {
         links.set(result.url, { url: result.url, ...(title ? { title } : {}) });
       }
       return { kind: 'derived_public_web_research', status: 'completed', answer, sources: [...links.values()], observations: [...observations.values()], ...selected,
-        receivedAt: new Date().toISOString(), qualifications: [...qualifications, ...(sources.length ? ['The known owner global AGENTS instruction source was reported. No owner conversation or task history was supplied; blank-slate instruction isolation is not established.'] : []),
+        receivedAt: new Date().toISOString(), qualifications: [...qualifications, ...(destinations.length ? ['Supplied URL hosts passed a public-address check before dispatch. DNS is not pinned; subsequent native web requests remain provider-controlled.'] : []), ...(sources.length ? ['The known owner global AGENTS instruction source was reported. No owner conversation or task history was supplied; blank-slate instruction isolation is not established.'] : []),
           ...(finalDiscovery.quota.ordinaryUsageAllowed === false ? ['Codex reported exhausted allowance after this completed read; further calls may be unavailable.'] : [])], truncated, usage,
         binding: { accountIdentity: identity, catalogIdentity, codexVersion: version } };
     } catch (error) {

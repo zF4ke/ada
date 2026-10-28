@@ -7,9 +7,10 @@ import { once } from 'node:events';
 import { CodexClient } from '../apps/server/src/codex/client.ts';
 import { CodexPublicWeb, CodexPublicWebError, CodexPublicWebReleaseError, publicWebCodexVersion, type ResearchWebRoute } from '../apps/server/src/codex/public-web.ts';
 import { OwnedStdio } from '../apps/server/src/work/owned-stdio.ts';
+import type { PublicResolver } from '../apps/server/src/work/public-reader.ts';
 
 const route: ResearchWebRoute = { model: 'fixture-sol', effort: 'low', serviceTier: 'default' };
-async function fixture(options: { mode?: string; version?: string; catalogChanges?: boolean; deadlineMs?: number; launchDelayMs?: number; releaseUncertain?: boolean; closeFails?: boolean; closeHangs?: boolean } = {}) {
+async function fixture(options: { mode?: string; version?: string; catalogChanges?: boolean; deadlineMs?: number; launchDelayMs?: number; releaseUncertain?: boolean; closeFails?: boolean; closeHangs?: boolean; resolver?: PublicResolver } = {}) {
   const directory = await mkdtemp(join(tmpdir(), 'Ada public web test ')), trace = join(directory, 'trace.jsonl');
   let client: CodexClient | undefined, actualClose: (() => Promise<void>) | undefined, catalogChecks = 0;
   const launch = async (cwd: string, model: string, signal: AbortSignal) => {
@@ -45,7 +46,7 @@ if(m.method==='turn/interrupt'){reply(m,{});note('turn/completed',{threadId,turn
     if (options.launchDelayMs) await new Promise(resolve => setTimeout(resolve, options.launchDelayMs));
     return client;
   };
-  const backend = new CodexPublicWeb(directory, launch, options.deadlineMs ?? 2000);
+  const backend = new CodexPublicWeb(directory, launch, options.deadlineMs ?? 2000, options.resolver ?? (async () => ['8.8.8.8']));
   return { backend, directory, client: () => client,
     async trace() { return (await readFile(trace, 'utf8')).trim().split('\n').map(line => JSON.parse(line)); },
     async clean() { if (actualClose) await actualClose().catch(() => {}); else await client?.close().catch(() => {}); assert.equal(dirname(resolve(directory)), resolve(tmpdir())); assert.ok(basename(directory).startsWith('Ada public web test ')); await rm(directory, { recursive: true, force: true }); },
@@ -133,6 +134,50 @@ test('public research rejects private URLs and cancelled input before a native p
     for (const url of ['http://127.0.0.1/x', 'https://private.local/x', 'file:///secret', 'https://u:p@publisher.org/x', 'https://publisher.org/x?token=private']) await assert.rejects(f.backend.run(route, { question: 'Public question', urls: [url] }, new AbortController().signal), /public HTTPS/);
     const stop = new AbortController(); stop.abort(); await assert.rejects(f.backend.run(route, { question: 'Public question' }, stop.signal));
     assert.equal(f.client(), undefined);
+  } finally { await f.clean(); }
+});
+
+for (const placement of ['urls', 'question'] as const) test(`public research rejects private and mixed DNS in ${placement} before native launch`, async () => {
+  for (const addresses of [['10.0.0.2'], ['8.8.8.8', '10.0.0.2']]) {
+    const f = await fixture({ resolver: async () => addresses });
+    try {
+      const url = 'https://private-dns.publisher.org/paper';
+      const request = placement === 'urls' ? { question: 'Read public evidence.', urls: [url] } : { question: `Read ${url}.` };
+      await assert.rejects(f.backend.run(route, request, new AbortController().signal), /public addresses/);
+      assert.equal(f.client(), undefined); assert.deepEqual(await readdir(f.directory), []);
+    } finally { await f.clean(); }
+  }
+});
+
+test('public research validates public URL literals without changing the research question', async () => {
+  const hosts: string[] = [], f = await fixture({ resolver: async host => { hosts.push(host); return ['8.8.8.8', '2606:4700:4700::1111']; } });
+  const question = 'Compare [this paper](https://publisher.org/paper) with https://other-publisher.org/paper.';
+  try {
+    await f.backend.run(route, { question }, new AbortController().signal);
+    assert.deepEqual(hosts.sort(), ['other-publisher.org', 'publisher.org']);
+    const turn = (await f.trace()).find(message => message.method === 'turn/start');
+    assert.deepEqual(JSON.parse(turn.params.input[0].text), { question });
+  } finally { await f.clean(); }
+});
+
+test('public research rejects unsupported URL literals in its question before native launch', async () => {
+  const f = await fixture();
+  try {
+    for (const url of ['file:///private/file', 'file:/private/file', 'ftp://publisher.org/file', 'javascript:alert(1)', 'data:text/plain,private', 'mailto:private@publisher.org', 'https://user:password@publisher.org/file', 'https://127.0.0.1/file']) {
+      await assert.rejects(f.backend.run(route, { question: `Read ${url}` }, new AbortController().signal), /public HTTPS/);
+      assert.equal(f.client(), undefined);
+    }
+  } finally { await f.clean(); }
+});
+
+for (const deadline of [false, true]) test(`public research ${deadline ? 'bounds' : 'cancels'} DNS lookup without creating a native workspace`, async () => {
+  let entered!: () => void; const resolving = new Promise<void>(resolve => { entered = resolve; });
+  const f = await fixture({ deadlineMs: deadline ? 30 : 2000, resolver: async () => { entered(); return new Promise<string[]>(() => {}); } }), stop = new AbortController();
+  try {
+    const reading = f.backend.run(route, { question: 'Read public evidence.', urls: ['https://publisher.org/paper'] }, stop.signal);
+    const rejected = assert.rejects(reading); await resolving;
+    if (!deadline) stop.abort(new Error('Owner stopped during DNS.'));
+    await rejected; assert.equal(f.client(), undefined); assert.deepEqual(await readdir(f.directory), []);
   } finally { await f.clean(); }
 });
 
