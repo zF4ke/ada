@@ -16,7 +16,7 @@ Later occurrences skip nonexistent clock-change times and missing month dates. R
 
 After an overdue schedule, Ada delivers one catch-up occurrence and advances to the next future date. It does not replay every missed day. A durable receipt prevents duplicate task creation after retry or restart.
 \sub{Find a missed reminder}
-While the desktop runs, including hidden in the tray, Ada sends Windows reminders using your message sound and notification settings. Clicking one opens Messages. Reminders stay in Messages and Tasks until dismissed; dismissal keeps a recurring schedule active. If the desktop is fully quit, reminders catch up when it starts. Known notification failures retry without repeating the sound. Schedules stay on their creating server; knowledge sync does not duplicate executable work.
+While the desktop runs, including hidden in the tray, Ada shows each reminder in its own popup in the bottom-right corner and rings a bell twice. The popup does not take focus. It closes after 30 seconds unless the pointer is over it, and \textbf{Open in Ada} opens Messages. Turn popups off in \textbf{Settings > Sound}. Other alerts only play their sound and add to the taskbar count. Reminders stay in Messages and Tasks until dismissed; dismissal keeps a recurring schedule active. If the desktop is fully quit, reminders catch up when it starts. A failed popup retries without repeating the sound. Schedules stay on their creating server; knowledge sync does not duplicate executable work.
 
 \manualpage{Use Ada on two PCs}{Choose a shared server or two independent servers.}
 \diagram{14-devices-sync}
