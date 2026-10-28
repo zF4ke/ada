@@ -20,7 +20,7 @@ export const scheduleSpecSchema = { type: 'object', additionalProperties: false,
 const kinds = {
   note: { meaning: string }, tentative: { meaning: string }, reply: { text: string, view: interactiveReplySchema }, clarify: { text: string }, start: { goal: string,
     summary:{type:'string',description:'A short owner-facing sentence, usually under 100 characters, describing the work. Keep execution instructions, evidence IDs and provenance in goal.'},
-    contextFrom: {type:'object',additionalProperties:false,required:['taskId','revision'],description:'Inherit completed task context for an actual follow-up. Use only a task marked reusableContext. Preserve its old answer; create a new task for this request. Similar topics alone do not justify inheritance.',properties:{taskId:string,revision}},
+    contextFrom: {type:'object',additionalProperties:false,required:['taskId','revision'],description:'Reuse bounded historical evidence from a completed, failed or stopped task for an actual follow-up. Use only a task marked reusableContext. Preserve its old answer and controls; create new work without resuming or replaying the source. Partial outcomes remain qualified. Similar topics alone do not justify inheritance.',properties:{taskId:string,revision}},
     coordinateWith: { type: 'array', maxItems: 20, description: 'Existing owner root tasks whose work the current owner request explicitly asks this new task to coordinate with or preserve. Use observed task identities and revisions. Similar topics alone do not authorize a link.', items: {
       type: 'object', additionalProperties: false, required: ['taskId', 'revision'], properties: { taskId: string, revision },
     } } },

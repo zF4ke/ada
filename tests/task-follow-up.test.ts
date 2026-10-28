@@ -55,7 +55,7 @@ test('old completions remain reusable without a time limit, and stale selections
    const request=parseModelRequest({id:randomUUID(),model:'fixture',messages:[{role:'user',content}]});store.interpretation.prepare(commandId,request);
    const proposal=[{kind:'start',goal:content,...(mode==='fresh'?{}:{contextFrom:{taskId,revision:mode==='stale'?source.revision-1:source.revision}}),span:{start:0,end:content.length,quote:content}}];
    if(mode==='stale'){
-    assert.throws(()=>store.interpretation.commit(commandId,request.id,proposal),/Choose the completed task explicitly/);
+    assert.throws(()=>store.interpretation.commit(commandId,request.id,proposal),/Choose the terminal task explicitly/);
     assert.equal(store.work.snapshot().tasks.length,1,'Rejected context selection must not leave an extra task.');
    }else{
     const handling=store.interpretation.commit(commandId,request.id,proposal),task=store.work.task(handling.taskIds[0]!)!;

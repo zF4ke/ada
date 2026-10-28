@@ -268,7 +268,7 @@
                       "taskId",
                       "revision"
                     ],
-                    "description": "Inherit completed task context for an actual follow-up. Use only a task marked reusableContext. Preserve its old answer; create a new task for this request. Similar topics alone do not justify inheritance.",
+                    "description": "Reuse bounded historical evidence from a completed, failed or stopped task for an actual follow-up. Use only a task marked reusableContext. Preserve its old answer and controls; create new work without resuming or replaying the source. Partial outcomes remain qualified. Similar topics alone do not justify inheritance.",
                     "properties": {
                       "taskId": {
                         "type": "string",
