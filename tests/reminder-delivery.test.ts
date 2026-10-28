@@ -1,13 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { EventEmitter } from 'node:events';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve, dirname, basename } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { LocalStateStore } from '../apps/desktop/src/local-state.ts';
 import { ReminderDelivery } from '../apps/desktop/src/reminder-delivery.ts';
-import { showNativeNotice, type NativeNoticeResult } from '../apps/desktop/src/native-notices.ts';
 import { defaultAlerts, type AlertPreferences } from '../packages/protocol/src/desktop-alerts.ts';
 import type { ScheduleOccurrence } from '../packages/protocol/src/schedules.ts';
 
@@ -62,14 +60,14 @@ test('uncertain native delivery stays claimed across restart', () => fixture(asy
 test('reminders honor independent notification and sound preferences', () => fixture(async local => {
   for (const preferences of [
     { ...defaultAlerts, muted: true }, { ...defaultAlerts, volume: 0 }, { ...defaultAlerts, messageSound: 'none' as const },
-    { ...defaultAlerts, messages: false }, { ...defaultAlerts, messages: false, muted: true },
+    { ...defaultAlerts, reminders: false }, { ...defaultAlerts, reminders: false, muted: true },
   ]) {
     const { client } = feed(); let sounds = 0, notices = 0;
     const host = randomUUID(); client.scheduleHost = () => host;
     await local.change(state => ({ ...state, alertPreferences: preferences }));
     await new ReminderDelivery(client, local, () => true, () => sounds++, async () => { notices++; return { status: 'sent' }; }).poll();
-    assert.equal(sounds, !preferences.muted && preferences.volume > 0 && preferences.messageSound !== 'none' ? 1 : 0);
-    assert.equal(notices, preferences.messages ? 1 : 0);
+    assert.equal(sounds, !preferences.muted && preferences.volume > 0 ? 1 : 0);
+    assert.equal(notices, preferences.reminders ? 1 : 0);
   }
 }));
 
@@ -125,26 +123,4 @@ test('late failure racing the admission receipt remains durable', () => fixture(
   assert.equal(local.read().reminderDelivery?.fixture?.[0]?.native, 'failed');
 }));
 
-test('native notifier distinguishes asynchronous admission, explicit failure and uncertainty', async () => {
-  const fake = (outcome: 'show' | 'failed' | 'none') => {
-    const emitter = new EventEmitter();
-    return Object.assign(emitter, { show() { if (outcome !== 'none') queueMicrotask(() => emitter.emit(outcome, {}, 'Rejected by Windows')); } });
-  };
-  const create = (outcome: 'show' | 'failed' | 'none') => () => fake(outcome) as unknown as Parameters<typeof showNativeNotice>[0] extends () => infer T ? T : never;
-  assert.deepEqual(await showNativeNotice(create('show')), { status: 'sent' });
-  assert.deepEqual(await showNativeNotice(create('failed')), { status: 'failed', error: 'Rejected by Windows' });
-  const timed: NativeNoticeResult = await showNativeNotice(create('none'), 5); assert.equal(timed.status, 'uncertain');
-  assert.equal((await showNativeNotice(() => { throw Error('Creation failed'); })).status, 'failed');
-});
 
-test('native notifier preserves explicit failures after show or an uncertain deadline', async () => {
-  const failures: string[] = [], emitter = new EventEmitter();
-  const notice = Object.assign(emitter, { show() { queueMicrotask(() => emitter.emit('show')); } });
-  const create = () => notice as unknown as ReturnType<Parameters<typeof showNativeNotice>[0]>;
-  assert.deepEqual(await showNativeNotice(create, 10000, error => failures.push(error)), { status: 'sent' });
-  emitter.emit('failed', {}, 'Rejected after show'); assert.deepEqual(failures, ['Rejected after show']);
-  const delayed = new EventEmitter(), delayedNotice = Object.assign(delayed, { show() {} });
-  assert.equal((await showNativeNotice(() => delayedNotice as unknown as ReturnType<Parameters<typeof showNativeNotice>[0]>, 5, error => failures.push(error))).status, 'uncertain');
-  delayed.emit('failed', {}, 'Explicit rejection after timeout');
-  assert.deepEqual(failures, ['Rejected after show', 'Explicit rejection after timeout']);
-});

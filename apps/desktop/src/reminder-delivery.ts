@@ -4,7 +4,7 @@ import type { ScheduleOccurrence } from '../../../packages/protocol/src/schedule
 import { defaultAlerts, type AlertPreferences } from '../../../packages/protocol/src/desktop-alerts.ts';
 import type { NativeNoticeResult } from './native-notices.ts';
 
-/** Claim new notifications independently of unread reminder pages, before Windows dispatch. */
+/** Claim new notifications independently of unread reminder pages, before popup dispatch. */
 export async function nextReminderNotifications(client: Pick<ConversationClient, 'scheduleHost' | 'reminderDeliveries'>, local: LocalStateStore): Promise<ScheduleOccurrence[]> {
   const host = client.scheduleHost(), after = local.read().reminderDeliveryCursors?.[host] ?? 0;
   const feed = await client.reminderDeliveries(after);
@@ -58,12 +58,12 @@ export class ReminderDelivery {
       }) } }));
       const preferences = this.local.read().alertPreferences ?? defaultAlerts;
       if (host !== this.client.scheduleHost()) return;
-      if (play && !preferences.muted && preferences.volume > 0 && preferences.messageSound !== 'none') this.sound(preferences);
-      if (saved.native === 'unsupported' && !this.supported() && preferences.messages) continue;
+      if (play && !preferences.muted && preferences.volume > 0) this.sound(preferences);
+      if (saved.native === 'unsupported' && !this.supported() && preferences.reminders) continue;
       let dispatch = false, attempt = 0;
       await this.local.change(state => ({ ...state, reminderDelivery: { ...state.reminderDelivery, [host]: (state.reminderDelivery?.[host] ?? []).flatMap(item => {
         if (item.occurrence.id !== id) return [item];
-        if (!preferences.messages) return [];
+        if (!preferences.reminders) return [];
         if (item.native === 'sending' || item.attempts >= 3 || item.retryAt > this.clock()) return [item];
         if (!this.supported()) return [{ ...item, native: 'unsupported' as const, error: 'Desktop notifications are unavailable.' }];
         dispatch = true; attempt = item.attempts + 1; return [{ ...item, native: 'sending' as const, attempts: attempt, error: undefined }];

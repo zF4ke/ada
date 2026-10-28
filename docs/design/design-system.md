@@ -40,7 +40,7 @@ Message composers, owner messages and Markdown reading content use `--font-weigh
 
 Plain text and URL fields use the shared `TextInput`, including fields inside dialogs. Keep their font, padding, dark surface, border and focus treatment consistent with neighboring settings fields. Give each independent setting its own save state. Queue dependent shortcut writes against the latest saved map, and keep unrelated rows enabled. Pending switches use `aria-busy` without a brief opacity flash.
 
-Alert tones never overlap. Events received during a tone share that sound; their visual notifications stay distinct. Keep native test fixtures silent and disable desktop notifications in their disposable state.
+Alert tones never overlap. Events received during a tone share that sound. Routine alerts only sound and add to the taskbar count, which uses the system UI font on an aqua disc drawn at the display's scale. Reminders are the only alert with a visual notice: Ada's own non-focusing corner popup, with a 30-second countdown that pauses on hover. Windows owns its native edge. Keep native test fixtures silent and turn reminder popups off in their disposable state.
 
 Optional Ada and plugin updates use a count on Recovery, matching Tasks. Availability causes no toast, sound, dialog or forced navigation. Automatic checks read metadata only. Download, access approval, checked preparation and Setup adoption remain explicit actions inside their own destinations.
 

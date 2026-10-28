@@ -68,7 +68,7 @@ await build({ ...common, entryPoints: ['apps/server/src/work/javascript/worker.t
 await build({ ...common, entryPoints: ['apps/desktop/src/main.ts'], outfile: 'dist/desktop/desktop-entry.cjs', external: ['electron'] });
 await build({ ...common, entryPoints: ['apps/desktop/src/manager-entry.ts'], outfile: 'dist/desktop/manager-entry.cjs', external: ['electron'] });
 await build({ ...common, entryPoints: ['apps/desktop/src/bootstrap.ts'], outfile: 'dist/desktop/main.cjs', external: ['electron'] });
-await build({ ...common, entryPoints: ['apps/desktop/src/preload.ts', 'apps/desktop/src/navigation-preload.ts', 'apps/desktop/src/pinned-preload.ts', 'apps/desktop/src/artifact-preload.ts'], outdir: 'dist/desktop', outExtension: { '.js': '.cjs' }, external: ['electron'] });
+await build({ ...common, entryPoints: ['apps/desktop/src/preload.ts', 'apps/desktop/src/navigation-preload.ts', 'apps/desktop/src/pinned-preload.ts', 'apps/desktop/src/artifact-preload.ts', 'apps/desktop/src/reminder-popup-preload.ts'], outdir: 'dist/desktop', outExtension: { '.js': '.cjs' }, external: ['electron'] });
 await build({ ...common, entryPoints: ['apps/desktop/src/setup/preload.ts'], outfile: 'dist/desktop/setup-preload.cjs', external: ['electron'] });
 await mkdir('dist/desktop/setup', { recursive: true });
 await build({ bundle: true, platform: 'browser', target: 'chrome148', entryPoints: ['apps/desktop/src/setup/renderer.ts'], outfile: 'dist/desktop/setup/renderer.js', minify: true });

@@ -15,6 +15,7 @@ import { ReminderInbox, useReminderInbox } from './reminder-inbox.tsx';
 import { useLatestMessages } from './use-latest-messages.ts';
 import { ArtifactWindow } from './artifact.tsx';
 import { NavigationRail } from './navigation.tsx';
+import { ReminderPopups } from './reminder-popup.tsx';
 import type { Destination } from '../../../../packages/protocol/src/navigation.ts';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { AnimatePresence, MotionConfig } from 'motion/react';
@@ -263,4 +264,4 @@ function App() {
 }
 const parameters = new URLSearchParams(location.search);
 if (parameters.has('server-manager')) document.title = 'Ada Server';
-createRoot(document.getElementById('root')!).render(<MotionConfig reducedMotion="user"><PluginThemeProvider>{parameters.has('server-manager') ? <ServerManager /> : location.search === '?navigation' ? <NavigationRail /> : parameters.has('application') ? <PinnedApplication /> : parameters.has('artifact') ? <ArtifactWindow /> : <WindowExpansion><TaskThreadNavigation><App /></TaskThreadNavigation></WindowExpansion>}</PluginThemeProvider></MotionConfig>);
+createRoot(document.getElementById('root')!).render(<MotionConfig reducedMotion="user"><PluginThemeProvider>{parameters.has('server-manager') ? <ServerManager /> : location.search === '?navigation' ? <NavigationRail /> : location.search === '?reminders' ? <ReminderPopups /> : parameters.has('application') ? <PinnedApplication /> : parameters.has('artifact') ? <ArtifactWindow /> : <WindowExpansion><TaskThreadNavigation><App /></TaskThreadNavigation></WindowExpansion>}</PluginThemeProvider></MotionConfig>);

@@ -175,7 +175,7 @@ export type DesktopBridge = {
   openExternalLink(url: string): Promise<void>;
   alertSettings(): Promise<import('./desktop-alerts.ts').AlertPreferences>;
   setAlertSettings(value: import('./desktop-alerts.ts').AlertPreferences): Promise<import('./desktop-alerts.ts').AlertPreferences>;
-  onAlertSound(listener: (value: { sound: import('./desktop-alerts.ts').AlertSound; volume: number }) => void): () => void;
+  onAlertSound(listener: (value: { sound: import('./desktop-alerts.ts').AlertTone; volume: number }) => void): () => void;
   filePath(file: File): string;
   retry(): Promise<void>;
   hide(): Promise<void>;

@@ -229,6 +229,7 @@
 .sound-settings label:has(.ui-switch), .window-settings label, .setting-toggle { display: flex; align-items: center; gap: 10px; min-height: 32px; cursor: pointer; }
 .sound-setting { padding-top: 20px; border-top: 1px solid var(--border-divider); }
 .sound-setting .select-field { max-width: 320px; }
+.sound-setting-name { font-weight: 500; }
 .sound-setting > .text-button { margin-top: 0; }
 .connection-status { display: inline-flex; align-items: center; gap: 5px; }
 .provider-heading .connection-status .ui-icon { width: 14px; height: 14px; color: var(--text-success); }

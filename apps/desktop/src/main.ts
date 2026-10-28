@@ -15,14 +15,14 @@ import { createNavigationWindow } from './navigation-window.ts';
 import modelCheck from '../../../resources/prompts/model-check.md';
 import mergeInstructions from '../../../resources/prompts/update-merge.md';
 import { PersonalSource } from '../../server/src/self-change/personal-source.ts';
-import { app, BrowserWindow, shell, dialog, globalShortcut, ipcMain, Menu, net, Notification, protocol, session, Tray, screen, nativeImage } from 'electron';
-import { unreadBitmap } from './unread-badge.ts';
+import { app, BrowserWindow, shell, dialog, globalShortcut, ipcMain, Menu, net, protocol, session, Tray, screen } from 'electron';
+import { showUnreadBadge } from './unread-badge-overlay.ts';
+import { createReminderPopups } from './reminder-popup.ts';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { ConversationClient } from './conversation.ts';
 import { LocalStateStore } from './local-state.ts';
 import { ReminderDelivery } from './reminder-delivery.ts';
-import { showNativeNotice } from './native-notices.ts';
 import { ensureServer } from './connection.ts';
 import { registerManagement } from './management.ts';
 import { readInstallation } from './installation.ts';
@@ -261,20 +261,16 @@ async function main() {
   });
   if (!installation.components.server && await remote.needsSetup()) navigation.navigate('devices');
   companion = attachShareCompanion(view, presentation, navigation, () => Boolean(local.read().keepOpen));
-  const notices = new Set<Notification>();
   let alertHost = '';
   const foreground = () => view.isVisible() && !view.isMinimized() && (view.isFocused() || navigation.focused());
+  // Routine alerts only sound and count. Reminders are the one kind with a popup.
   const alerts = new DesktopAlerts(local, foreground, (alert, preferences) => {
     if (!preferences.muted && preferences.volume > 0) view.webContents.send('ada:alert-sound', { sound: alert.kind === 'tasks' ? preferences.taskSound : preferences.messageSound, volume: preferences.volume });
-    if (!preferences[alert.kind] || foreground() || !Notification.isSupported()) return;
-    const notice = new Notification({ title: alert.question ? 'Ada needs your answer' : alert.failed ? 'Ada could not finish a task' : alert.kind === 'tasks' ? 'Ada finished a task' : 'Ada', body: alert.text.split('\n')[0]!.slice(0, 180), silent: true, icon: join(__dirname, 'assets', 'ada.ico') });
-    notices.add(notice); notice.on('close', () => notices.delete(notice));
-    notice.on('click', () => { navigation.navigate(alert.kind === 'tasks' ? 'tasks' : 'conversation'); show(); }); notice.show();
   }, count => {
     if (view.isDestroyed()) return;
     const title = count ? `Ada (${count})` : 'Ada'; view.setTitle(title); tray?.setToolTip(title);
     if (process.platform === 'darwin' || process.platform === 'linux') app.setBadgeCount(count);
-    if (process.platform === 'win32') view.setOverlayIcon(count ? nativeImage.createFromBitmap(unreadBitmap(count), { width: 32, height: 32 }) : null, count ? `${count} unread alerts` : 'No unread alerts');
+    if (process.platform === 'win32') void showUnreadBadge(view, count);
   });
   const alertFailure = (error: unknown) => console.error('Desktop alert state could not be saved.', error);
   conversation.on('alert-baseline', (host, snapshot) => { alertHost = host; void alerts.seed(host, snapshot).catch(alertFailure); });
@@ -286,33 +282,18 @@ async function main() {
   ipcMain.handle('ada:alert-settings-save', async (event, value: unknown) => { guard(event); const preferences = parseAlertPreferences(value); await local.change(state => ({ ...state, alertPreferences: preferences })); return preferences; });
   let reminderTimer: ReturnType<typeof setTimeout> | undefined;
   let remindersClosed = false;
-  const reminderDelivery = new ReminderDelivery(conversation, local, () => !remindersClosed && Notification.isSupported(), preferences => {
-    if (!view.isDestroyed()) view.webContents.send('ada:alert-sound', { sound: preferences.messageSound, volume: preferences.volume });
-  }, (reminder, failedAfterAdmission) => showNativeNotice(() => {
-    const notice = new Notification({ title: 'Ada reminder', body: reminder.text.slice(0, 180), silent: true, icon: join(__dirname, 'assets', 'ada.ico') });
-    notices.add(notice);
-    notice.on('close', () => notices.delete(notice));
-    notice.on('failed', () => notices.delete(notice));
-    notice.on('click', () => { navigation.navigate('conversation'); view.webContents.send('ada:latest-messages'); show(); });
-    return notice;
-  }, 10000, error => { void failedAfterAdmission(error).catch(alertFailure); }));
+  const reminderPopups = createReminderPopups(() => navigation.scale(), () => { navigation.navigate('conversation'); view.webContents.send('ada:latest-messages'); show(); });
+  const reminderDelivery = new ReminderDelivery(conversation, local, () => !remindersClosed, preferences => {
+    if (!view.isDestroyed()) view.webContents.send('ada:alert-sound', { sound: 'reminder', volume: preferences.volume });
+  }, reminder => reminderPopups.show(reminder));
   const pollReminders = async () => {
     try {
       if (conversation.state().connection !== 'connected') return;
       await reminderDelivery.poll();
-      if (remindersClosed) return;
-      const insights = await conversation.memoryInsights(0, 'notified');
-      for (const insight of insights.items) {
-        if (remindersClosed || !Notification.isSupported()) break;
-        await conversation.acknowledgeMemoryInsight(insight.id, 'notified');
-        const notice = new Notification({ title: 'Ada', body: insight.text.slice(0, 180), icon: join(__dirname, 'assets', 'ada.ico') });
-        notices.add(notice); notice.on('close', () => notices.delete(notice));
-        notice.on('click', () => { navigation.navigate('conversation'); show(); }); notice.show();
-      }
     } catch (error) { console.error('Reminder delivery could not complete.', error instanceof Error ? error.name : 'Unknown error'); }
     finally { if (!remindersClosed) reminderTimer = setTimeout(() => void pollReminders(), 2000); }
   };
-  app.once('will-quit', () => { remindersClosed = true; clearTimeout(reminderTimer); });
+  app.once('will-quit', () => { remindersClosed = true; clearTimeout(reminderTimer); reminderPopups.close(); });
   void pollReminders();
   conversation.on('state', state => navigation.setOpenTasks(openTaskCount(state.snapshot.tasks ?? [])));
   pinned = attachPinnedWindows(view, conversation, guard, toolkitViews.attach, () => { navigation.navigate('tasks'); show(); });

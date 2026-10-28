@@ -28,8 +28,8 @@ Each occurrence has a durable receipt to prevent duplicate tasks after retries o
 
 ## Notifications
 
-While the desktop client runs, including when hidden in the tray, Ada sends reminders as Windows notifications. Clicking one opens Messages. Reminders also stay in Messages and Tasks > Scheduled until dismissed. Messages shows the latest reminders after the current conversation, with their due date and local time. Scroll up to load earlier reminders. Dismiss removes that occurrence; it does not cancel a recurring schedule.
+While the desktop client runs, including when hidden in the tray, Ada shows each reminder in its own popup in the bottom-right corner of the screen. The popup doesn't take focus from other apps. It closes after 30 seconds, or stays while the pointer is over it. Open in Ada shows Messages. Reminders also stay in Messages and Tasks > Scheduled until dismissed. Messages shows the latest reminders after the current conversation, with their due date and local time. Scroll up to load earlier reminders. Dismiss removes that occurrence; it does not cancel a recurring schedule.
 
-Reminders use the Ada messages notification switch, sound, mute and volume settings. Windows controls whether banners appear. Ada retains known notification failures and makes up to three delivery attempts without repeating the sound. An interrupted, uncertain native attempt is not replayed unless Windows later reports an explicit failure.
+Settings > Sound has a Reminder popups switch. Reminders ring a louder bell twice, following the mute and volume settings. Ada makes up to three popup attempts without repeating the sound. Other alerts, such as finished tasks and new messages, only play their sound and add to the taskbar count. Ada doesn't use Windows notifications.
 
-If the desktop client is fully quit, the server retains due reminders and the client catches up when it next starts. Ada cannot show a Windows notification while its desktop client is stopped. Use history for finished and cancelled schedules.
+If the desktop client is fully quit, the server retains due reminders and the client catches up when it next starts. Ada can't show a reminder popup while its desktop client is stopped. Use history for finished and cancelled schedules.

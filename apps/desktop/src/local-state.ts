@@ -53,7 +53,7 @@ export class LocalStateStore {
     if (value.autoHide !== undefined && typeof value.autoHide !== 'boolean') throw new Error('The saved auto-hide setting could not be read.');
     if (value.openExpanded !== undefined && typeof value.openExpanded !== 'boolean') throw new Error('The saved opening size could not be read.');
     if (value.navigationShortcuts !== undefined) parseNavigationShortcuts(value.navigationShortcuts);
-    if (value.alertPreferences !== undefined) parseAlertPreferences(value.alertPreferences);
+    if (value.alertPreferences !== undefined) value.alertPreferences = parseAlertPreferences(value.alertPreferences);
     if (value.display !== undefined) parseDisplayPreferences(value.display);
     if (value.alertLedger !== undefined && (!value.alertLedger || typeof value.alertLedger !== 'object' || Array.isArray(value.alertLedger) || Object.entries(value.alertLedger).some(([host, ledger]) => host.length > 300 || !ledger || !Number.isSafeInteger(ledger.cursor) || ledger.cursor < 0 || !Number.isSafeInteger(ledger.unread) || ledger.unread < 0 || !Array.isArray(ledger.claims) || ledger.claims.some(id => typeof id !== 'string' || id.length > 200)))) throw new Error('The saved alert state could not be read.');
     this.value = value;

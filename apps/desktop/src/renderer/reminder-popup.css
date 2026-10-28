@@ -1,0 +1,17 @@
+/* The native window owns the outer edge, rounding and shadow. Cards share one surface. */
+.reminder-popups { background: var(--surface-opaque); user-select: none; }
+.reminder-card { position: relative; display: grid; gap: 12px; padding: 16px 16px 20px; overflow: hidden; }
+.reminder-card + .reminder-card { border-top: 1px solid var(--border-divider); }
+.reminder-card header { display: flex; align-items: center; gap: 8px; min-height: 28px; }
+.reminder-card header img { width: 22px; height: 22px; flex: none; }
+.reminder-card header strong { font-size: var(--text-control-size); font-weight: var(--font-weight-control); color: var(--text-primary); }
+.reminder-card header time { margin-left: auto; font-size: 13px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.reminder-card header .icon-button { width: 28px; height: 28px; min-width: 28px; margin-right: -6px; }
+.reminder-card p { margin: 0; font-size: 15px; line-height: 1.45; font-weight: var(--font-weight-reading); color: var(--text-body); overflow-wrap: anywhere; user-select: text;
+  display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+.reminder-open.text-button { justify-self: start; min-height: 32px; padding: 5px 12px; border-color: var(--action-border); color: var(--text-action); background: var(--action-fill); box-shadow: var(--action-shadow); }
+.reminder-open.text-button:hover { background: var(--action-hover); box-shadow: var(--action-hover-shadow); }
+.reminder-countdown { position: absolute; left: 0; bottom: 0; height: 2px; width: 100%; background: var(--action-fill); opacity: .55; transform-origin: left; animation: reminder-countdown 30s linear forwards; }
+.reminder-card:hover .reminder-countdown, .reminder-card:focus-within .reminder-countdown { animation-play-state: paused; }
+@keyframes reminder-countdown { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+@media (prefers-reduced-motion: reduce) { .reminder-countdown { opacity: 0; } }

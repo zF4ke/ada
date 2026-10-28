@@ -7,7 +7,7 @@ import { DesktopAlerts, type DesktopAlert } from '../apps/desktop/src/desktop-al
 import { LocalStateStore } from '../apps/desktop/src/local-state.ts';
 import { defaultAlerts, parseAlertPreferences } from '../packages/protocol/src/desktop-alerts.ts';
 import type { ConversationEvent, Snapshot } from '../packages/protocol/src/index.ts';
-import { unreadBitmap } from '../apps/desktop/src/unread-badge.ts';
+import { badgeLabel } from '../apps/desktop/src/unread-badge.ts';
 const snapshot = (sequence = 10, extra = {}) => ({ sequence, tasks: [], handling: [], ...extra }) as unknown as Snapshot;
 const task = (sequence: number, id = 'task', extra = {}) => ({ kind: 'task.changed', sequence, task: { id, goal: 'Find an answer', status: 'completed', ...extra } }) as unknown as ConversationEvent;
 const reply = (sequence: number, texts = ['Answer'], extra = {}) => ({ kind: 'input.handled', sequence, handling: { commandId: 'command', consequences: texts.map(text => ({ kind: 'reply', text })), ...extra } }) as unknown as ConversationEvent;
@@ -122,10 +122,14 @@ test('failed task and its follow-through share one alert claim', async () => fix
   assert.equal(delivered.length, 1);
 }));
 
-test('preference validation keeps sound and notifications independent', () => {
-  assert.deepEqual(parseAlertPreferences({ ...defaultAlerts, tasks: false, messages: true, taskSound: 'pulse', messageSound: 'none', volume: 0 }), { ...defaultAlerts, tasks: false, messages: true, taskSound: 'pulse', messageSound: 'none', volume: 0 });
-  for (const bad of [{ volume: NaN }, { volume: Infinity }, { volume: -1 }, { volume: 101 }, { muted: 'yes' }, { taskSound: 'other' }, { unknown: true }]) assert.throws(() => parseAlertPreferences({ ...defaultAlerts, ...bad }));
+test('preference validation keeps sounds and reminder popups independent and migrates banner switches', () => {
+  assert.deepEqual(parseAlertPreferences({ ...defaultAlerts, reminders: false, taskSound: 'pulse', messageSound: 'none', volume: 0 }), { ...defaultAlerts, reminders: false, taskSound: 'pulse', messageSound: 'none', volume: 0 });
+  const { reminders: _, ...legacy } = defaultAlerts;
+  assert.deepEqual(parseAlertPreferences({ ...legacy, tasks: true, messages: false }), { ...defaultAlerts, reminders: false });
+  assert.deepEqual(parseAlertPreferences({ ...legacy, tasks: false }), defaultAlerts);
+  assert.throws(() => parseAlertPreferences({ ...legacy, messages: 'yes' }));
+  for (const bad of [{ volume: NaN }, { volume: Infinity }, { volume: -1 }, { volume: 101 }, { muted: 'yes' }, { taskSound: 'other' }, { reminders: 1 }, { unknown: true }]) assert.throws(() => parseAlertPreferences({ ...defaultAlerts, ...bad }));
 });
-test('native overlay bitmap has transparent corners and distinct count pixels', () => {
-  assert.equal(unreadBitmap(1).length, 4096); assert.equal(unreadBitmap(1)[3], 0); assert.notDeepEqual(unreadBitmap(1), unreadBitmap(2)); assert.deepEqual(unreadBitmap(100), unreadBitmap(99));
+test('taskbar badge counts stay legible at sixteen pixels', () => {
+  assert.deepEqual([1, 2.7, 9, 10, 100].map(badgeLabel), ['1', '2', '9', '9+', '9+']);
 });

@@ -88,7 +88,7 @@ export async function createNavigationWindow(owner: BrowserWindow, hide: () => P
   await rail.loadURL(railUrl);
   loaded = true;
   reveal();
-  return { rail, navigate, setOpenTasks, setUpdates, setScale(value: number) {
+  return { rail, navigate, setOpenTasks, setUpdates, scale: () => scale, setScale(value: number) {
     scale = value; width = Math.round(baseWidth * scale); height = Math.round(baseHeight * scale);
     rail.webContents.setZoomFactor(scale); fit();
   }, setShortcuts(shortcuts: NavigationShortcuts) { state = { ...state, shortcuts }; if (!rail.isDestroyed()) rail.webContents.send('ada:navigation-change', state); }, setCompact(value: boolean) { compact = value; if (value) conceal(); else reveal(); }, focused: () => !rail.isDestroyed() && rail.isFocused() };

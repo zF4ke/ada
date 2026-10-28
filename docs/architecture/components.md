@@ -35,7 +35,7 @@ Retrieval proposes candidates. The model selects exact revisions for a purpose, 
 | Review findings and delivery receipts | [Insights](../../apps/server/src/knowledge/insights.ts) |
 | Imported files and provenance | [Import store](../../apps/server/src/knowledge/import-store.ts) |
 
-Routine reviews are quiet. An insight must reference current selected evidence and actual review triggers. Chat dismissal and Windows notification receipts are independent; neither deletes the underlying knowledge.
+Routine reviews are quiet. An insight must reference current selected evidence and actual review triggers. Insights appear in Ada's conversation, not as Windows notifications. Dismissing one in chat doesn't delete the underlying knowledge.
 
 Search discovery and action validation have different costs. Discovery keeps an exact eligible-count aggregate and ranks matching references. Dispatch checks only the activation's references and current obligations. Shared [SQL statements](../../apps/server/src/statements.ts) reuse fixed templates with bound values on the owning database connection. Evidence traversal starts from the affected revisions, so inspecting one selected source does not scan every retained source. [Measured redesign and remaining costs](https://github.com/zF4ke/ada/blob/eac514003716afcee3920f24cc680a26ad0b8323/docs/research/harness-efficiency-pipelines-2026-10-09.md).
 

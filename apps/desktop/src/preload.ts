@@ -154,7 +154,7 @@ const bridge: DesktopBridge = {
   openExternalLink: url => ipcRenderer.invoke('ada:open-external-link', url),
   alertSettings: () => ipcRenderer.invoke('ada:alert-settings'),
   setAlertSettings: value => ipcRenderer.invoke('ada:alert-settings-save', value),
-  onAlertSound: listener => { const receive = (_event: Electron.IpcRendererEvent, value: { sound: import('../../../packages/protocol/src/desktop-alerts.ts').AlertSound; volume: number }) => listener(value); ipcRenderer.on('ada:alert-sound', receive); return () => ipcRenderer.removeListener('ada:alert-sound', receive); },
+  onAlertSound: listener => { const receive = (_event: Electron.IpcRendererEvent, value: { sound: import('../../../packages/protocol/src/desktop-alerts.ts').AlertTone; volume: number }) => listener(value); ipcRenderer.on('ada:alert-sound', receive); return () => ipcRenderer.removeListener('ada:alert-sound', receive); },
   filePath: file => webUtils.getPathForFile(file),
   retry: () => ipcRenderer.invoke('ada:retry'),
   hide: () => ipcRenderer.invoke('ada:hide'),
