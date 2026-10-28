@@ -161,7 +161,7 @@ test('authenticated checkpoint requests are retry-stable and expose verified pin
     assert.equal(previewResponse.status, 200);
     const preview = await previewResponse.json() as { configuration: unknown; expected: string };
     assert.deepEqual(preview.configuration, defaultConfiguration());
-    assert.equal((await fetch(`${base}/models-restore`, { method: 'POST', headers, body: JSON.stringify({ checkpointId: id, expected: '0'.repeat(64) }) })).status, 400);
+    assert.equal((await fetch(`${base}/models-restore`, { method: 'POST', headers, body: JSON.stringify({ checkpointId: id, expected: '0'.repeat(64) }) })).status, 409);
     const settings = await fetch(`${base}/models-restore`, { method: 'POST', headers, body: JSON.stringify({ checkpointId: id, expected: preview.expected }) });
     assert.equal(settings.status, 200);
     assert.deepEqual((await settings.json() as { configuration: unknown }).configuration, defaultConfiguration());
