@@ -47,6 +47,7 @@ import { requiresStandaloneOperation } from './operation-policy.ts';
 import { mcpToolNames } from '../mcp/tools.ts';
 import { mediaToolNames } from '../media/tools.ts';
 import { OperationObservations } from './operation-observations.ts';
+import { CodexPublicWebReleaseError } from '../codex/public-web.ts';
 import { registeredDeferredTools, resolveToolDiscovery, taskToolCatalog } from './tool-catalog.ts';
 import { taskGuidanceMessage } from './task-guidance.ts';
 import { importExternalThread } from '../thread-history/import-tool.ts';
@@ -74,7 +75,7 @@ type Continuation = {
   wakeAt?: string;
   providerFailure?: { code: string; message: string };
 };
-type Models = Pick<ModelService, 'invoke' | 'attempt' | 'cancel'> & Partial<Pick<ModelService, 'state' | 'contextWindow' | 'contextLimits' | 'settle' | 'releaseSession'>>;
+type Models = Pick<ModelService, 'invoke' | 'attempt' | 'cancel'> & Partial<Pick<ModelService, 'state' | 'contextWindow' | 'contextLimits' | 'settle' | 'releaseSession' | 'researchWebAvailable' | 'prepareResearchWeb' | 'researchWeb' | 'assertResearchWebRoute'>>;
 
 export function retryableModelResult(result: ModelAttempt) {
   if (result.status === 'complete') return !result.tools?.length;
@@ -542,7 +543,8 @@ export class WorkCoordinator extends EventEmitter {
     const catalogIdentity = JSON.stringify(pluginCatalog.tools.map(entry => ({ name: entry.name, binding: entry.binding })));
     if (this.pluginCatalogs.has(task.id) && this.pluginCatalogs.get(task.id) !== catalogIdentity) await this.models.releaseSession?.(task.id);
     this.pluginCatalogs.set(task.id, catalogIdentity);
-    const offeredTools = current ? [...workTools, ...(task.purpose === 'memory-review' ? [] : this.tools.pluginSchemas(pluginCatalog)), ...contextTools, knowledgeWriteTool, consolidationTool, ...(task.purpose === 'memory-review' ? [memoryInsightTool] : []), ...delegationTools] : [...contextTools, ...workTools.filter(tool => tool.function.name === 'read_task_history')];
+    const eligibleWorkTools = workTools.filter(tool => tool.function.name !== 'research_web' || task.purpose === 'owner' && this.models.researchWebAvailable?.(task.model));
+    const offeredTools = current ? [...eligibleWorkTools, ...(task.purpose === 'memory-review' ? [] : this.tools.pluginSchemas(pluginCatalog)), ...contextTools, knowledgeWriteTool, consolidationTool, ...(task.purpose === 'memory-review' ? [memoryInsightTool] : []), ...delegationTools] : [...contextTools, ...workTools.filter(tool => tool.function.name === 'read_task_history')];
     const tools = task.purpose === 'memory-review' ? offeredTools.filter(tool => memoryReviewAdapters.has(tool.function.name))
       : current ? taskToolCatalog(offeredTools, await this.persistence.work('discoveredTools', task.id), pluginFamilies) : offeredTools;
     messages[0] = { role: 'system', content: taskInstructions(task.purpose, tools, await this.tools.pluginGuidance(tools.map(tool => tool.function.name))) };
@@ -820,6 +822,11 @@ export class WorkCoordinator extends EventEmitter {
               resources = [await this.tools.workspace(proposal.arguments.taskId as string).resource(proposal.arguments.path as string, 'read')];
             }
           }
+          else if (proposal.name === 'research_web') {
+            if (task.purpose !== 'owner' || !this.models.researchWebAvailable?.(task.model) || !this.models.prepareResearchWeb || !this.models.researchWeb) throw new Error('Public web research is unavailable for this task.');
+            resources = await this.tools.prepare(task.id, proposal.name, proposal.arguments);
+            admittedRequest = { ...proposal.arguments, researchRoute: await this.models.prepareResearchWeb(task.model) };
+          }
           else {
             const prepared = await this.tools.prepareOperation(task.id, proposal.name, proposal.arguments, { taskId: task.id, attemptId: randomUUID(), signal, authorize: async () => {
               if (signal.aborted) return false; const current = await this.persistence.work('task', task.id);
@@ -944,6 +951,15 @@ export class WorkCoordinator extends EventEmitter {
               if (signal.aborted) return false;
               await this.persistence.work('markSent', claim, attempt!.id); return !signal.aborted;
             }, proposal.name === 'import_image');
+          } else if (proposal.name === 'research_web') {
+            if (task.purpose !== 'owner' || !this.models.researchWebAvailable?.(task.model) || !this.models.researchWeb) throw new Error('Public web research is unavailable for this task.');
+            const binding = (attempt.request as { researchRoute: import('../models/service.ts').ResearchWebBinding }).researchRoute;
+            if (!binding || binding.model !== task.model) throw new Error('The admitted research route does not match this task.');
+            await this.persistence.work('markSent', claim, attempt.id); signal.throwIfAborted();
+            const report = await this.models.researchWeb(attempt.id, binding, proposal.arguments as unknown as import('../codex/public-web.ts').ResearchWebRequest, signal, async () => { signal.throwIfAborted(); await this.persistence.work('markSent', claim, attempt!.id); });
+            signal.throwIfAborted(); await this.persistence.work('markSent', claim, attempt.id);
+            this.models.assertResearchWebRoute?.(binding);
+            execution = { outcome: 'succeeded' as const, released: true, value: { ...report, evidenceType: 'assistant-derived-report', publisherOriginal: false } };
           } else if (proposal.name === 'read_web_sources') {
             await this.persistence.work('markSent', claim, attempt.id); signal.throwIfAborted();
             execution = await this.tools.readWebSources(this.persistence, task.id, proposal.arguments, signal, { claim, attemptId: attempt.id });
@@ -965,9 +981,16 @@ export class WorkCoordinator extends EventEmitter {
             if (signal.aborted) return false;
             await this.persistence.work('markSent', claim, attempt!.id); return !signal.aborted;
           });
-        } catch (error) { execution = { outcome: signal.aborted ? 'cancelled' as const : 'failed' as const, released: true,
-          value: error instanceof CompletionEvidenceError ? error.feedback : { error: persistenceDetail(error, 'Tool execution failed.') } }; }
-        attempt = await this.persistence.work('observe', { id: randomUUID(), attemptId: attempt.id, outcome: execution.outcome, released: execution.released, result: execution.value });
+        } catch (error) {
+          execution = proposal.name === 'research_web' && error instanceof CodexPublicWebReleaseError
+            ? { outcome: 'uncertain' as const, released: false, value: { code: 'research_release_uncertain', error: error.message, diagnostic: error.diagnostic } }
+            : { outcome: signal.aborted ? 'cancelled' as const : 'failed' as const, released: true,
+              value: error instanceof CompletionEvidenceError ? error.feedback : { error: persistenceDetail(error, 'Tool execution failed.') } };
+        }
+        if (proposal.name === 'research_web' && execution.outcome === 'succeeded') {
+          try { attempt = await this.persistence.work('observe', { id: randomUUID(), attemptId: attempt.id, outcome: execution.outcome, released: execution.released, result: execution.value }, claim); }
+          catch (error) { attempt = await this.persistence.work('observe', { id: randomUUID(), attemptId: attempt.id, outcome: signal.aborted ? 'cancelled' : 'failed', released: true, result: { error: persistenceDetail(error, 'Research authority changed before publication. The report was discarded.') } }); }
+        } else attempt = await this.persistence.work('observe', { id: randomUUID(), attemptId: attempt.id, outcome: execution.outcome, released: execution.released, result: execution.value });
         if (liveProcessEffect(attempt)) this.processObservations.watch(attempt.id, liveJavaScriptEffect(attempt)
           ? this.tools.javascriptTerminal(task.id, attempt.id) : this.tools.shellTerminal(task.id, attempt.id));
         if (execution.released) await this.wakeResources();

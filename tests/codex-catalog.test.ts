@@ -52,6 +52,30 @@ test('Codex catalog rejects absent routes and malformed model metadata', () => {
   assert.throws(() => adaCodexCatalog({ models: [model()] }, 'different-model'), /refresh its model catalog/);
 });
 
+test('public web catalog enables only its scoped search capability and binds the requested model', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'Ada Codex catalog '));
+  const source = join(directory, 'models_cache.json');
+  const selected = model(), unrelated = model('unrelated');
+  try {
+    await writeFile(source, JSON.stringify({ fetched_at: 'first', models: [selected, unrelated] }));
+    const prepared = await prepareCodexCatalog(join(directory, 'workspace'), selected.slug, { codexHome: directory, scope: 'public-web' });
+    try {
+      const scoped = JSON.parse(await readFile(prepared.path, 'utf8'));
+      assert.equal(scoped.models[0].supports_search_tool, true); assert.equal(scoped.models[0].tool_mode, 'direct');
+      assert.equal(scoped.models[0].apply_patch_tool_type, null); assert.deepEqual(scoped.models[0].experimental_supported_tools, []);
+      assert.equal(adaCodexCatalog({ models: [selected] }).models[0]!.supports_search_tool, false);
+      assert.match(prepared.identity, /^[a-f0-9]{64}$/); assert.equal(await prepared.current(), true);
+      await writeFile(source, JSON.stringify({ fetched_at: 'later', models: [selected, { ...unrelated, base_instructions: 'Changed unrelated instructions.' }] }));
+      assert.equal(await prepared.current(), true);
+      await writeFile(source, JSON.stringify({ models: [{ ...selected, base_instructions: 'Changed selected instructions.' }, unrelated] }));
+      assert.equal(await prepared.current(), false);
+    } finally { await prepared.cleanup(); }
+  } finally {
+    assert.equal(dirname(resolve(directory)), resolve(tmpdir())); assert.ok(basename(directory).startsWith('Ada Codex catalog '));
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
 test('Codex catalog reads a custom owner home without changing it and cleans only its own temporary files', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'Ada Codex catalog '));
   try {

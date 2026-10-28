@@ -1,7 +1,7 @@
 import { readFile, stat, writeFile, unlink, mkdir } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 
 const limit = 8 * 1024 * 1024;
 export class CodexCatalogError extends Error {
@@ -12,7 +12,7 @@ const metadataError = () => new CodexCatalogError('incompatible');
 const object = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value);
 
 /** Preserve model metadata while giving Ada sole ownership of executable tools. */
-export function adaCodexCatalog(value: unknown, requestedModel?: string) {
+export function adaCodexCatalog(value: unknown, requestedModel?: string, scope: 'proposals' | 'public-web' = 'proposals') {
   if (!object(value) || !Array.isArray(value.models) || !value.models.length || value.models.length > 2000) throw metadataError();
   const slugs = new Set<string>();
   const models = value.models.map((model: unknown) => {
@@ -29,26 +29,30 @@ export function adaCodexCatalog(value: unknown, requestedModel?: string) {
     slugs.add(model.slug);
     // Codex registers apply_patch from model metadata independently of feature disables.
     // Upstream mode names can change. Ada replaces them before Codex reads this catalog.
-    return { ...structuredClone(model), tool_mode: 'direct', apply_patch_tool_type: null, experimental_supported_tools: [], node_repl_disabled: true, supports_search_tool: false };
+    return { ...structuredClone(model), tool_mode: 'direct', apply_patch_tool_type: null, experimental_supported_tools: [], node_repl_disabled: true, supports_search_tool: scope === 'public-web' };
   });
   if (requestedModel !== undefined && !slugs.has(requestedModel)) throw metadataError();
   return { models };
 }
 
 /** The Codex setting applies only at process startup, never through thread overrides. */
-export async function prepareCodexCatalog(directory: string, requestedModel?: string, options: { codexHome?: string } = {}) {
+export async function prepareCodexCatalog(directory: string, requestedModel?: string, options: { codexHome?: string; scope?: 'proposals' | 'public-web' } = {}) {
   const home = options.codexHome ?? process.env.CODEX_HOME ?? join(homedir(), '.codex');
-  let catalog: ReturnType<typeof adaCodexCatalog>;
-  try {
+  const read = async () => { try {
     const source = join(home, 'models_cache.json');
     const info = await stat(source);
     if (!info.isFile() || info.size > limit) throw metadataError();
     const bytes = await readFile(source);
     if (bytes.length > limit) throw metadataError();
-    catalog = adaCodexCatalog(JSON.parse(bytes.toString('utf8')), requestedModel);
-  } catch (error) { if (error && typeof error === 'object' && 'code' in error && error.code === 'ENOENT') throw new CodexCatalogError('missing'); throw metadataError(); }
+    return adaCodexCatalog(JSON.parse(bytes.toString('utf8')), requestedModel, options.scope);
+  } catch (error) { if (error && typeof error === 'object' && 'code' in error && error.code === 'ENOENT') throw new CodexCatalogError('missing'); throw metadataError(); } };
+  const catalog = await read(), serialized = JSON.stringify(catalog);
+  const hash = (value: string) => createHash('sha256').update(value).digest('hex');
+  const binding = (value: typeof catalog) => requestedModel === undefined ? value : value.models.find(model => 'slug' in model && model.slug === requestedModel);
+  const identity = hash(JSON.stringify(binding(catalog)));
   await mkdir(directory, { recursive: true });
   const path = join(directory, `model-tools-${randomUUID()}.json`);
-  await writeFile(path, JSON.stringify(catalog), { flag: 'wx', mode: 0o600 });
-  return { path, async cleanup() { await unlink(path).catch(error => { if (error.code !== 'ENOENT') throw error; }); } };
+  await writeFile(path, serialized, { flag: 'wx', mode: 0o600 });
+  return { path, identity, async current() { try { return hash(JSON.stringify(binding(await read()))) === identity; } catch { return false; } },
+    async cleanup() { await unlink(path).catch(error => { if (error.code !== 'ENOENT') throw error; }); } };
 }
