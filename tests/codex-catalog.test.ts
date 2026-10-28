@@ -11,7 +11,7 @@ test('Codex catalog preserves every model and inference setting while removing n
   const original = { models: [model(), model('fixture-astra')], identity: { privateAccountField: 'must-not-copy' } };
   const before = structuredClone(original), result = adaCodexCatalog(original, 'fixture-sol');
   assert.deepEqual(original, before);
-  assert.deepEqual(result, { models: before.models.map(item => ({ ...item, tool_mode: 'direct', experimental_supported_tools: [], node_repl_disabled: true, supports_search_tool: false })) });
+  assert.deepEqual(result, { models: before.models.map(item => ({ ...item, tool_mode: 'direct', apply_patch_tool_type: null, experimental_supported_tools: [], node_repl_disabled: true, supports_search_tool: false })) });
   assert.deepEqual(adaCodexCatalog(original), result);
   assert.equal('identity' in result, false);
 });
@@ -29,6 +29,21 @@ test('Codex catalog normalizes upstream tool modes without rejecting unrelated m
       assert.equal(entry.node_repl_disabled, true);
       assert.equal(entry.supports_search_tool, false);
     }
+  }
+});
+
+test('Codex catalog removes model patch capability independently of per-thread feature disables', () => {
+  for (const apply_patch_tool_type of ['freeform', 'function', 'future-patch-tool', null]) {
+    const original = { models: [{ ...model(), apply_patch_tool_type }] };
+    const before = structuredClone(original);
+    const entry = adaCodexCatalog(original).models[0]!;
+    assert.equal(entry.apply_patch_tool_type, null);
+    assert.deepEqual(original, before);
+    assert.partialDeepStrictEqual(entry, {
+      base_instructions: before.models[0]!.base_instructions,
+      model_messages: before.models[0]!.model_messages,
+      supported_reasoning_levels: before.models[0]!.supported_reasoning_levels,
+    });
   }
 });
 

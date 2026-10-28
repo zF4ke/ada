@@ -27,8 +27,9 @@ export function adaCodexCatalog(value: unknown, requestedModel?: string) {
       || model.node_repl_disabled !== undefined && typeof model.node_repl_disabled !== 'boolean'
       || model.supports_search_tool !== undefined && typeof model.supports_search_tool !== 'boolean') throw metadataError();
     slugs.add(model.slug);
+    // Codex registers apply_patch from model metadata independently of feature disables.
     // Upstream mode names can change. Ada replaces them before Codex reads this catalog.
-    return { ...structuredClone(model), tool_mode: 'direct', experimental_supported_tools: [], node_repl_disabled: true, supports_search_tool: false };
+    return { ...structuredClone(model), tool_mode: 'direct', apply_patch_tool_type: null, experimental_supported_tools: [], node_repl_disabled: true, supports_search_tool: false };
   });
   if (requestedModel !== undefined && !slugs.has(requestedModel)) throw metadataError();
   return { models };
