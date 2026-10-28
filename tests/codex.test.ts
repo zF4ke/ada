@@ -320,11 +320,25 @@ test('Codex availability belongs to the selected model, not the presence of Astr
     await route.refresh();
     assert.equal(route.state().available, true);
     assert.equal(route.read().find(model => model.id === 'codex/gpt-6.1-sol')?.endpoints.length, 1);
-    for (const id of ['codex/gpt-6-astra', 'codex/gpt-6-luna']) {
-      assert.equal(route.read().find(model => model.id === id)?.endpoints.length, 0);
-      assert.match(route.read().find(model => model.id === id)?.error ?? '', /not available/);
-    }
+    // The account's plan decides the list. Unlisted models are not offered as choices.
+    assert.deepEqual(route.read().map(model => model.id), ['codex/gpt-6.1-sol']);
+    await assert.rejects(route.admit('codex/gpt-6-astra', { images: false }), /not available in this Codex account/);
     assert.equal(route.contextWindow('codex/gpt-6.1-sol'), undefined);
+  } finally { await f.close(); }
+});
+
+test('Codex follows the plan: hidden models stay out and a missing selection has a listed replacement', async () => {
+  const list = "data:[{id:'gpt-reserve',hidden:true},{id:'gpt-5.6-terra',displayName:'GPT-5.6-Terra',hidden:false,isDefault:false,supportedReasoningEfforts:[{reasoningEffort:'low'},{reasoningEffort:'high'}]},{id:'gpt-6-luna',displayName:'GPT-6-Luna',hidden:false,isDefault:true}]";
+  const f = await fixture(ready.replace("data:[{id:'gpt-6-astra'}]", list));
+  try {
+    await f.client.initialize();
+    const route = new CodexRoute(f.directory, async () => f.client);
+    await route.refresh();
+    assert.deepEqual(route.read().map(model => [model.id, model.name]), [['codex/gpt-5.6-terra', 'GPT-5.6-Terra'], ['codex/gpt-6-luna', 'GPT-6-Luna']]);
+    assert.deepEqual(route.read()[0]!.reasoning?.supportedEfforts, ['low', 'high']);
+    assert.equal(route.replacement('codex/gpt-6-luna', []), undefined, 'A listed selection needs no replacement');
+    assert.equal(route.replacement('codex/gpt-6.1-sol', []), 'codex/gpt-6-luna', 'Codex default first when nothing else is enabled');
+    assert.equal(route.replacement('codex/gpt-6.1-sol', ['codex/gpt-6.1-sol', 'codex/gpt-5.6-terra']), 'codex/gpt-5.6-terra', 'An enabled listed model wins');
   } finally { await f.close(); }
 });
 

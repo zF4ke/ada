@@ -20,14 +20,24 @@ export const cliChoice = { id: 'opencode/muse-spark-1.3-contributor-free', name:
 export function isCliModel(model: string) { return model === cliChoice.id; }
 export const codexChoice = { id: 'codex/gpt-6-astra', name: 'GPT-6-Astra', free: false } as const;
 export const codexSolChoice = { id: 'codex/gpt-6.1-sol', name: 'GPT-6.1-Sol', free: false } as const;
+/** Shown until Codex reports the account's own models. The account list replaces it after discovery. */
 export const codexChoices = [codexChoice, codexSolChoice,
   { id: 'codex/gpt-6-luna', name: 'GPT-6-Luna', free: false },
 ] as const;
-export function isCodexModel(model: string) { return codexChoices.some(choice => choice.id === model); }
+/** Any model the signed-in Codex account lists. Plans offer different models. */
+export function isCodexModel(model: string) { return /^codex\/[a-z0-9][a-z0-9._-]{0,99}$/i.test(model); }
 export const codexEfforts = ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'] as const;
 export type CodexEffort = typeof codexEfforts[number];
-export function codexEffortsFor(model: string): readonly CodexEffort[] {
+/** Prefer the levels Codex reports for the model. */
+export function codexEffortsFor(model: string, metadata?: Pick<ModelMetadata, 'reasoning'>): readonly CodexEffort[] {
+  const reported = metadata?.reasoning?.supportedEfforts;
+  if (reported?.length) return codexEfforts.filter(effort => reported.includes(effort));
   return model === 'codex/gpt-6-luna' ? codexEfforts.slice(0, 5) : codexEfforts;
+}
+/** Account models from discovery, or the defaults before Codex has answered. */
+export function codexModelChoices(catalog?: ModelMetadata[]) {
+  const listed = (catalog ?? []).filter(entry => isCodexModel(entry.id) && entry.endpoints.length).map(entry => ({ id: entry.id, name: entry.name, free: false }));
+  return listed.length ? listed : [...codexChoices];
 }
 export function codexModelName(model: string) {
   if (!isCodexModel(model)) throw new Error('Unknown Codex model choice.');
@@ -43,8 +53,10 @@ export function isOpenRouterModel(id: string) {
   return id.length <= 200 && /^[a-z0-9][a-z0-9._-]*\/[a-z0-9][a-z0-9._:-]*$/i.test(id) && !/^(?:local|codex|opencode)\//i.test(id);
 }
 export function configuredModelChoices(state?: Pick<ModelState, 'configuration' | 'catalog'>) {
-  const choices: { id: string; name: string; free: boolean }[] = [...allModelChoices];
+  const choices: { id: string; name: string; free: boolean }[] = [freeRouterChoice, ...codexModelChoices(state?.catalog), ...modelChoices.slice(1), cliChoice, localChoice];
   for (const route of state?.configuration.routes ?? []) if (!choices.some(choice => choice.id === route.model)) {
+    // An enabled Codex model the account no longer lists stays out of the picker unless it is still selected.
+    if (isCodexModel(route.model) && route.model !== state?.configuration.selected) continue;
     choices.push({ id: route.model, name: state?.catalog.find(model => model.id === route.model)?.name ?? route.model, free: route.charging === 'free' });
   }
   return choices;

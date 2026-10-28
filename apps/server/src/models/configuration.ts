@@ -21,7 +21,7 @@ export function validateConfiguration(raw: unknown): ModelConfiguration {
   if (value.version !== 1 || typeof value.selected !== 'string' || !Array.isArray(value.routes) || value.routes.length > 100) throw new ModelError('invalid_configuration', 'Invalid model settings.');
   const identities = new Set<string>();
   const routes = value.routes.map(raw => {
-    const route = object(raw), choice = allModelChoices.find(choice => choice.id === route.model) ?? (typeof route.model === 'string' && isOpenRouterModel(route.model) ? { id: route.model, free: route.charging === 'free' } : undefined);
+    const route = object(raw), choice = allModelChoices.find(choice => choice.id === route.model) ?? (typeof route.model === 'string' && (isOpenRouterModel(route.model) || isCodexModel(route.model)) ? { id: route.model, free: route.charging === 'free' } : undefined);
     const router = choice?.id === freeRouterChoice.id;
     const automatic = Boolean(choice && isOpenRouterModel(choice.id) && !router);
     if (route.providerSelection !== undefined && (!automatic || !['automatic', 'manual'].includes(String(route.providerSelection)))) {

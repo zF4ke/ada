@@ -255,7 +255,7 @@ export class WorkCoordinator extends EventEmitter {
       const model = (attempt.request as { model?: unknown } | null)?.model;
       // Direct connectors only propose actions. An absent inference record cannot
       // justify retaining an execution claim forever or inventing a tool result.
-      if (!result && typeof model === 'string' && !isCliModel(model) && (allModelChoices.some(choice => choice.id === model) || model === zenChoice.id ||
+      if (!result && typeof model === 'string' && !isCliModel(model) && (allModelChoices.some(choice => choice.id === model) || isCodexModel(model) || model === zenChoice.id ||
         isOpenRouterModel(model) && this.models.state?.().configuration.routes.some(route => route.model === model))) {
         result = { id: attempt.id, model, startedAt: attempt.admittedAt, endedAt: new Date().toISOString(), status: 'interrupted', text: '',
           usage: { inputTokens: null, outputTokens: null, cost: null, accounting: 'unknown' },

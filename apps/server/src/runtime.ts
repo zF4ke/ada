@@ -47,6 +47,8 @@ export async function startRuntime(persistence: Persistence, dataDirectory: stri
     work.on('change', changed); connectTaskFollowThrough(work, followThrough); if (suspended) await work.suspend(); await work.initialize();
     models.on('configuration', () => {
       void work!.followSelectedReviewModel().catch(() => { /* The coordinator records and emits its storage fault. */ });
+      // A server-side switch, such as following the Codex plan's models, must also release waiting messages.
+      interpreter?.kick();
     });
     interpreter = new ConversationInterpreter(persistence, models, work, indexing, sharedScreen);
     interpreter.on('change', () => { changed(); followThrough!.kick(); }); if (suspended) await interpreter.suspend(); interpreter.kick();

@@ -3,7 +3,7 @@ import { record, type CodexClient } from './client.ts';
 export const requestedCodexModel = 'gpt-6-astra';
 export type CodexDiscovery = {
   account: 'chatgpt' | 'unavailable'; plan: string | null; observedAt: string;
-  models: { id: string; name: string; inputModalities: string[] }[];
+  models: { id: string; name: string; inputModalities: string[]; hidden: boolean; isDefault: boolean; efforts: string[] }[];
   requested: string; listed: boolean; inferenceVerified: false;
   quota: { available: boolean; ordinaryUsageAllowed: boolean | null; primaryUsedPercent: number | null; secondaryUsedPercent: number | null };
 };
@@ -24,7 +24,11 @@ export async function discoverCodex(client: Pick<CodexClient, 'request'>, reques
       const model = record(raw), id = typeof model.model === 'string' ? model.model : model.id;
       if (typeof id !== 'string' || !id) throw new Error('Codex returned an invalid model identity.');
       if (identities.has(id)) continue;
-      identities.add(id); result.models.push({ id, name: typeof model.displayName === 'string' ? model.displayName : id,
+      identities.add(id);
+      const efforts = Array.isArray(model.supportedReasoningEfforts) ? model.supportedReasoningEfforts
+        .map(option => option && typeof option === 'object' ? (option as Record<string, unknown>).reasoningEffort : undefined)
+        .filter((value): value is string => typeof value === 'string') : [];
+      result.models.push({ id, name: typeof model.displayName === 'string' ? model.displayName : id, hidden: model.hidden === true, isDefault: model.isDefault === true, efforts,
         inputModalities: Array.isArray(model.inputModalities) ? model.inputModalities.filter((value): value is string => typeof value === 'string') : [] });
     }
     cursor = typeof page.nextCursor === 'string' ? page.nextCursor : null;

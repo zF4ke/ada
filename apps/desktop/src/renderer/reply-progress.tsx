@@ -60,7 +60,7 @@ export function ReplyProgress({ commandId, pending }: { commandId: string; pendi
       <div className="reply-thinking-text" role="region" aria-label={progress.thinking.kind === 'summary' ? 'Provider thinking summary' : 'Provider thinking'}>{progress.thinking.text}</div>
       {progress.thinking.truncated && <small className="reply-thinking-limit">Only part of the provider's thinking is shown.</small>}
     </Disclosure> : activity}
-    {progress?.failure && <p className="reply-retry-reason reply-provider-error" role="alert">{progress.failure.message}</p>}
+    {progress?.failure && <p className="reply-retry-reason reply-provider-error" role="alert">{progress.failure.message}{progress.failure.code === 'model_unavailable' && ' Choose another model to continue; this message will then be answered.'}</p>}
     {!progress?.failure && progress?.retryReason && (progress.phase === 'retrying' || ['correction', 'missing_tool'].includes(progress.retryReason)) &&
       <p className="reply-retry-reason">{retryLabels[progress.retryReason]}</p>}
   </div>;

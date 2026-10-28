@@ -71,15 +71,28 @@ export class ModelService extends EventEmitter {
     this.zenBlocked = Boolean(this.configuration.zenCharge);
     try { await this.credentials.load(); } catch { this.credentialError = 'The saved API key could not be opened. Reconnect OpenRouter.'; }
     try { await this.zen.credentials.load(); } catch { this.zenCredentialError = 'The saved Zen key could not be opened. Reconnect Zen.'; }
-    if (discoverAccount && isCodexModel(this.configuration.selected)) await this.codex.refresh();
+    if (discoverAccount && isCodexModel(this.configuration.selected)) await this.refreshCodex();
     this.accounting.start();
+  }
+  /** Follow the Codex plan: a selected model the account no longer lists moves to one it does. Same subscription, no new charge. */
+  private async refreshCodex() {
+    await this.codex.refresh();
+    const selected = this.configuration.selected;
+    if (!isCodexModel(selected) || !this.codex.replacement(selected, this.configuration.routes.map(route => route.model))) return;
+    await this.changeConfiguration(async () => {
+      const current = this.configuration, replacement = this.codex.replacement(current.selected, current.routes.map(route => route.model));
+      if (current.selected !== selected || !replacement) return;
+      const routes = current.routes.some(route => route.model === replacement) ? current.routes
+        : [...current.routes, { model: replacement, providers: ['codex'], charging: 'subscription' as const }];
+      await this.configureNow({ ...current, selected: replacement, routes });
+    }).catch(() => { /* Keep the saved choice. The picker still shows the account's models. */ });
   }
   state(): ModelState {
     const connections = { local: Boolean(this.configuration.local), openrouter: this.credentials.configured(), zen: this.zen.credentials.configured(), opencodecli: this.zen.credentials.configured(), codex: this.codex.state().available };
     return { nativeWebSupported: true, configurationRevision: nativeWebDigest(this.configuration), configuration: structuredClone(this.configuration), catalog: [...this.catalog.read(), this.zen.catalog.read(), cliCatalogEntry(), ...this.codex.read(), localMetadata(this.configuration.local)], openRouterModels: this.catalog.inventory(), local: structuredClone(this.localState), embeddingMetadata: this.catalog.readEmbedding(),
       configured: isLocalModel(this.configuration.selected) ? connections.local : isCodexModel(this.configuration.selected) ? this.codex.configured(this.configuration.selected) : this.configuration.selected === zenChoice.id || this.configuration.selected === cliChoice.id ? connections.zen : connections.openrouter, connections, codex: this.codex.state(), zenPolicy: this.zen.catalog.policy(), liveVerified: [...this.verified] };
   }
-  async refresh() { await Promise.allSettled([this.catalog.refresh(this.configuration.routes.map(route => route.model)), this.zen.catalog.refresh(), this.codex.refresh(), this.refreshLocal()]); return this.state(); }
+  async refresh() { await Promise.allSettled([this.catalog.refresh(this.configuration.routes.map(route => route.model)), this.zen.catalog.refresh(), this.refreshCodex(), this.refreshLocal()]); return this.state(); }
   refreshEmbeddingMetadata() { return this.catalog.refreshEmbedding(); }
   async discoverLocal(raw: unknown) {
     const { baseUrl } = object(raw);

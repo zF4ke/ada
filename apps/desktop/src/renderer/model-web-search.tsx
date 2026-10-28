@@ -11,8 +11,8 @@ export function ModelWebSearch({ checked, busy, save }: { checked: boolean; busy
       if (pending.current) return;
       const value = event.target.checked; pending.current = true; setEnabled(value); setSaving(true); setError('');
       void save(value).catch(error => { setEnabled(checked); setError(modelConfigurationError(error, 'Could not save Web search. Try again.')); }).finally(() => { pending.current = false; setSaving(false); });
-    }} />Web search</label>
-    <p className="setting-detail" id={description}>Uses Codex's web service with the current task context.</p>
+    }} />Codex web search</label>
+    <p className="setting-detail" id={description}>Lets Codex search and read pages itself during tasks, on your subscription. Ada's Serper search stays available either way. OpenAI's search service sees the task's context.</p>
     {error && <InlineNotice tone="danger">{error}</InlineNotice>}
   </div>;
 }

@@ -1,6 +1,6 @@
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import { codexChoices, codexModelName, type ModelMetadata } from '../../../../packages/protocol/src/models.ts';
+import { codexChoices, codexModelName, isCodexModel, type ModelMetadata } from '../../../../packages/protocol/src/models.ts';
 import { launchCodex } from './client.ts';
 import { discoverCodex } from './discovery.ts';
 import { CodexProposals } from './proposal.ts';
@@ -15,12 +15,19 @@ export class CodexRoute {
   private discoveredAt = 0;
   private quotaExhausted = false;
   private listed = new Set<string>();
+  private preferred?: string;
   private readonly capacity = new Map<string, number>();
   constructor(private readonly directory: string, private readonly launch = launchCodex, private readonly now = Date.now) { this.adapter = new CodexProposals(directory, launch, (capacity, model) => { this.capacity.set(model, capacity); }); }
   contextWindow(model: string) { return this.capacity.get(codexModelName(model)); }
   read() { return structuredClone(this.metadata); }
   state() { return { ...this.status }; }
   configured(model: string) { return Boolean(this.metadata.find(entry => entry.id === model)?.endpoints.length) || this.quotaExhausted && this.listed.has(codexModelName(model)); }
+  /** A usable replacement when the selected model is not in the account: an enabled one first, then Codex's default. */
+  replacement(selected: string, enabled: string[]) {
+    if (!this.status.available || this.configured(selected)) return undefined;
+    const usable = (id: string) => Boolean(this.metadata.find(entry => entry.id === id)?.endpoints.length);
+    return enabled.find(id => isCodexModel(id) && usable(id)) ?? (this.preferred && usable(`codex/${this.preferred}`) ? `codex/${this.preferred}` : undefined);
+  }
   refresh() {
     return this.refreshing ??= this.discover().finally(() => { this.refreshing = undefined; });
   }
@@ -34,12 +41,12 @@ export class CodexRoute {
       this.quotaExhausted = result.account === 'chatgpt' && result.quota.ordinaryUsageAllowed === false;
       this.listed = new Set(result.models.map(model => model.id));
       const accountError = result.account !== 'chatgpt' ? 'Sign in to Codex with your ChatGPT account.' : result.quota.ordinaryUsageAllowed === false ? 'Your Codex allowance is currently exhausted.' : undefined;
-      this.metadata = this.metadata.map(metadata => {
-        const discovered = result.models.find(model => model.id === codexModelName(metadata.id));
-        const error = accountError ?? (discovered ? undefined : `${metadata.name} is not available in this Codex account.`);
-        return { ...metadata, observedAt: result.observedAt, modalities: discovered?.inputModalities ?? [], error,
-          endpoints: error ? [] : [{ provider: 'codex', name: 'Codex subscription', price: { input: null, output: null, baseFree: false, other: {} }, parameters: ['tools'], contextLength: this.capacity.get(codexModelName(metadata.id)) ?? 0 }] };
-      });
+      // The account's plan decides the models. Hidden entries are Codex internals, not choices.
+      const visible = result.models.filter(model => !model.hidden && isCodexModel(`codex/${model.id}`));
+      this.preferred = (visible.find(model => model.isDefault) ?? visible[0])?.id;
+      this.metadata = visible.map(model => ({ id: `codex/${model.id}`, name: model.name, observedAt: result.observedAt, modalities: model.inputModalities, intelligence: null,
+        ...(model.efforts.length ? { reasoning: { supportedEfforts: model.efforts } } : {}), ...(accountError ? { error: accountError } : {}),
+        endpoints: accountError ? [] : [{ provider: 'codex', name: 'Codex subscription', price: { input: null, output: null, baseFree: false, other: {} }, parameters: ['tools'], contextLength: this.capacity.get(model.id) ?? 0 }] }));
       const available = this.metadata.some(metadata => metadata.endpoints.length > 0);
       const error = available ? undefined : accountError ?? 'The configured Codex models are not available in this account.';
       this.status = { available, usedPercent: result.quota.primaryUsedPercent, ...(error ? { error } : {}) };
@@ -57,7 +64,7 @@ export class CodexRoute {
     if (!this.status.available || this.now() - this.discoveredAt >= 60_000) await this.refresh();
     const metadata = this.metadata.find(entry => entry.id === model);
     if (this.quotaExhausted) throw new ModelError('codex_usageLimitExceeded', 'Your Codex allowance is currently exhausted.', true, 60_000);
-    if (!metadata?.endpoints.length) throw new ModelError('codex_unavailable', metadata?.error ?? 'Codex is unavailable.');
+    if (!metadata?.endpoints.length) throw new ModelError('codex_unavailable', metadata?.error ?? (this.status.available ? 'This model is not available in this Codex account. Choose one of its listed models.' : this.status.error ?? 'Codex is unavailable.'));
     if (capabilities.images && !metadata.modalities.includes('image')) throw new ModelError('unsupported_input', 'The selected Codex model does not report image input support.');
     return structuredClone(metadata);
   }
