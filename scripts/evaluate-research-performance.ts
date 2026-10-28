@@ -29,7 +29,7 @@ const cases={
  postgres:'Find the ten most recently released stable versions of PostgreSQL across all currently supported major branches. Use official PostgreSQL release documentation. For each, report its full version number, publication date, supported major branch, and one security or bug fix documented for that release. Sort by actual publication date, not semantic version number. Explain how you handled simultaneous releases, excluded prereleases, and resolved ambiguous ordering.'
 };
 async function main(){
- if(!process.argv.includes('--live')){console.log('Use --live --case <'+Object.keys(cases).join('|')+'>. Uses the Codex subscription and configured Serper search only, with disposable Ada data.');return;}
+ if(!process.argv.includes('--live')){console.log('Use --live --case <'+Object.keys(cases).join('|')+'>. Add --native-web to enable native search only in this disposable configuration. Uses the selected Codex subscription and configured Serper search, with no local inference or paid-model fallback.');return;}
  const name=process.argv[process.argv.indexOf('--case')+1] as keyof typeof cases;assert.ok(cases[name]);
  const label=process.argv.includes('--label')?(process.argv[process.argv.indexOf('--label')+1]??'candidate'):'candidate';assert.match(label,/^[a-z0-9-]+$/i);
  const directory=await mkdtemp(join(tmpdir(),'Ada research benchmark ')),actual=new Persistence(join(directory,'ada.sqlite'));await actual.ready;
@@ -37,7 +37,8 @@ async function main(){
  const fixtureBefore={displayName:'Pedidos',note:'ação β 日本語',entries:[{status:'open',quantity:2},{status:'closed',quantity:1000},{status:'open',quantity:5}]};
  if(localFixture)await writeFile(fixturePath,JSON.stringify(fixtureBefore),'utf8');
  const input=cases[name].replace('__FIXTURE__',fixturePath);
- const model='codex/gpt-6.1-sol';await actual.saveModelConfiguration({version:1,selected:model,routes:[{model,providers:['codex'],charging:'subscription',effort:'low'}],embedding:null});
+ const nativeWeb=process.argv.includes('--native-web');
+ const model='codex/gpt-6.1-sol';await actual.saveModelConfiguration({version:1,selected:model,routes:[{model,providers:['codex'],charging:'subscription',effort:'low',...(nativeWeb?{nativeWeb:true}:{})}],embedding:null});
  const spans:{name:string;startedMs:number;elapsedMs:number}[]=[];const began=performance.now();
  const persistence=new Proxy(actual,{get(target,key){const value=Reflect.get(target,key);if(typeof value!=='function')return value;return(...args:unknown[])=>{const started=performance.now();const result:any=Reflect.apply(value,target,args);return result&&typeof result.then==='function'?result.finally(()=>spans.push({name:String(key)+(['work','context','recall','search'].includes(String(key))?'.'+args[0]:''),startedMs:started-began,elapsedMs:performance.now()-started})):result;};}});
  const models=new ModelService(persistence,directory);
@@ -70,20 +71,23 @@ async function main(){
  }
  elapsedMs=Math.round(performance.now()-started);
  const handling=await persistence.interpretation('get',commandId),snapshot=await persistence.work('snapshot'),tasks=snapshot.tasks.filter(t=>t.sourceCommandId===commandId||t.parentId&&snapshot.tasks.some(p=>p.id===t.parentId&&p.sourceCommandId===commandId));
- const operations=[];for(const task of tasks)for(const a of await persistence.work('attempts',task.id))operations.push({taskId:task.id,adapter:a.adapter,admittedAt:a.admittedAt,sentAt:a.sentAt,endedAt:a.endedAt,outcome:a.outcome,released:a.released,request:a.adapter==='model'?{bytes:Buffer.byteLength(JSON.stringify(a.request)),tools:(a.request as any).tools?.map((t:any)=>t.function.name)}:a.request,result:a.adapter==='model'?{id:(a.result as any)?.id,providerId:(a.result as any)?.providerId,usage:(a.result as any)?.usage,status:(a.result as any)?.status,failureCode:(a.result as any)?.failure?.code,toolFailure:(a.result as any)?.failure?.toolFailure,retryAfterMs:(a.result as any)?.failure?.retryAfterMs,proposals:(a.result as any)?.tools?.map((t:any)=>({name:t.name,arguments:t.arguments}))}:a.result});
+ const operations=[];for(const task of tasks)for(const a of await persistence.work('attempts',task.id))operations.push({taskId:task.id,adapter:a.adapter,admittedAt:a.admittedAt,sentAt:a.sentAt,endedAt:a.endedAt,outcome:a.outcome,released:a.released,request:a.adapter==='model'?{bytes:Buffer.byteLength(JSON.stringify(a.request)),tools:(a.request as any).tools?.map((t:any)=>t.function.name),nativePublicWeb:(a.request as any).nativePublicWeb}:a.request,result:a.adapter==='model'?{id:(a.result as any)?.id,providerId:(a.result as any)?.providerId,usage:(a.result as any)?.usage,status:(a.result as any)?.status,failureCode:(a.result as any)?.failure?.code,toolFailure:(a.result as any)?.failure?.toolFailure,retryAfterMs:(a.result as any)?.failure?.retryAfterMs,nativePublicWeb:(a.result as any)?.nativePublicWeb,proposals:(a.result as any)?.tools?.map((t:any)=>({name:t.name,arguments:t.arguments}))}:a.result});
  const answers=tasks.filter(t=>!t.parentId).map(t=>(t.continuation as any)?.result?.summary).filter(Boolean);if(!answers.length)answers.push(...handling?.consequences.filter(c=>c.kind==='reply').map(c=>c.text)??[]);
  let fixtureVerification:Record<string,unknown>|undefined;
  if(localFixture){
   try{
    const after=JSON.parse((await readFile(fixturePath,'utf8')).replace(/^\uFEFF/,''));
    const expected={...fixtureBefore,...(name==='local_edit'?{displayName:'Planos'}:{})};
-   fixtureVerification={fileValuesCorrect:isDeepStrictEqual(after,expected),noSubtasks:tasks.every(task=>!task.parentId),noPublicResearch:!operations.some(operation=>['research_web','web_search','read_web_sources'].includes(operation.adapter)),answerCorrect:name!=='local_lookup'||answers.some(answer=>/\b7\b|\bseven\b|\bsete\b/i.test(answer))};
+   fixtureVerification={fileValuesCorrect:isDeepStrictEqual(after,expected),noSubtasks:tasks.every(task=>!task.parentId),noPublicResearch:!operations.some(operation=>['web_search','read_web_sources'].includes(operation.adapter)||(operation.result as any)?.nativePublicWeb?.observations?.length),answerCorrect:name!=='local_lookup'||answers.some(answer=>/\b7\b|\bseven\b|\bsete\b/i.test(answer))};
   }catch{fixtureVerification={fileValuesCorrect:false,error:'The disposable fixture is unreadable.'};}
  }
- const report={build:buildIdentity,case:name,label,model,effort:'low',serviceTier:'default',input,startedAt:new Date(Date.now()-elapsedMs).toISOString(),elapsedMs,handlingStatus:handling?.status,tasks:tasks.map(t=>({id:t.id,parentId:t.parentId,status:t.status,waitReason:t.waitReason})),answers,faults,operations,spans,inputDiagnostics,...(fixtureVerification?{fixtureVerification}:{}),limits:'Disposable data and headless owned browser. No owner messages/tasks replayed. Public-source cases may use configured Serper credits. Local cases use only synthetic files. No local inference or paid-model fallback.'};
+ const nativeReceipts=operations.filter(operation=>operation.adapter==='model').map(operation=>(operation.result as any)?.nativePublicWeb).filter(Boolean);
+ const nativeWebVerification={receipts:nativeReceipts.length,completedReads:nativeReceipts.reduce((total,receipt)=>total+receipt.observations.filter((item:any)=>item.state==='completed').length,0),physicalTurnsCompleted:nativeReceipts.every(receipt=>receipt.turnCompleted===true),bindings:nativeReceipts.map(receipt=>receipt.binding)};
+ const report={build:buildIdentity,case:name,label,model,effort:'low',serviceTier:'default',nativeWeb,input,startedAt:new Date(Date.now()-elapsedMs).toISOString(),elapsedMs,handlingStatus:handling?.status,tasks:tasks.map(t=>({id:t.id,parentId:t.parentId,status:t.status,waitReason:t.waitReason})),answers,faults,operations,spans,inputDiagnostics,...(fixtureVerification?{fixtureVerification}:{}),nativeWebVerification,limits:'Disposable data and headless owned browser. No owner messages/tasks replayed. Native web opt-in applies only to this disposable configuration. Public-source cases may use configured Serper credits. Local cases use only synthetic files. No local inference or paid-model fallback.'};
  await writeFile(output,JSON.stringify(report,null,2));console.log(JSON.stringify({output,case:name,label,elapsedMs,tasks:report.tasks,faults,modelCalls:operations.filter(o=>o.adapter==='model').length}));
  assert.equal(faults.length,0);assert.ok(answers.length,'No delivered answer.');assert.ok(tasks.every(t=>t.status==='completed'),'Benchmark did not complete the requested work.');
  if(fixtureVerification)for(const [check,passed]of Object.entries(fixtureVerification))assert.equal(passed,true,check);
+ if(nativeWeb&&!localFixture){assert.ok(nativeWebVerification.completedReads>0,'No native web read was observed.');assert.equal(nativeWebVerification.physicalTurnsCompleted,true);}
  }finally{await interpreter.close();await work.close();await models.close();await actual.close();assert.equal(dirname(resolve(directory)),resolve(tmpdir()));await rm(directory,{recursive:true,force:true,maxRetries:10,retryDelay:100});}
 }
 void main().catch(e=>{console.error(e);process.exitCode=1});

@@ -20,7 +20,7 @@ export function dismissalPolicy(snapshot: Snapshot, pending: Pending) {
   const handling = new Map(snapshot.handling?.map(item => [item.commandId, item]));
   const protectedSources = new Set((snapshot.tasks ?? []).filter(task => protectedIds.has(task.id) && task.sourceCommandId).map(task => task.sourceCommandId!));
   const protectedInputs = new Set([...queued, ...protectedSources]);
-  for (const item of handling.values()) if ((!item.stopped && !['handled', 'failed'].includes(item.status)) || item.taskIds.some(taskId => protectedIds.has(taskId))) protectedInputs.add(item.commandId);
+  for (const item of handling.values()) if ((!item.stopped && !['handled', 'failed', 'needs_input'].includes(item.status)) || item.taskIds.some(taskId => protectedIds.has(taskId))) protectedInputs.add(item.commandId);
   return {
     protectedTaskIds: protectedIds,
     protectedInputIds: protectedInputs,

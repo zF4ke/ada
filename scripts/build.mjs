@@ -160,6 +160,7 @@ await build({ ...common, entryPoints: ['scripts/evaluate-conversation.ts'], outf
 await build({ ...common, entryPoints: ['scripts/evaluate-initiative.ts'], outfile: 'dist/tests/evaluate-initiative.cjs', external: ['better-sqlite3', 'sqlite-vec', 'playwright-core'] });
 await build({ ...common, entryPoints: ['scripts/evaluate-personal-agenda.ts'], outfile: 'dist/tests/evaluate-personal-agenda.cjs', external: ['better-sqlite3', 'sqlite-vec', 'playwright-core'] });
 await build({ ...common, entryPoints: ['scripts/evaluate-research-performance.ts'], outfile: 'dist/tests/evaluate-research-performance.cjs', external: ['better-sqlite3', 'sqlite-vec', 'playwright-core'] });
+await build({ ...common, entryPoints: ['scripts/evaluate-history-follow-up.ts'], outfile: 'dist/tests/evaluate-history-follow-up.cjs', external: ['better-sqlite3', 'sqlite-vec', 'playwright-core'] });
 await build({ ...common, entryPoints: ['scripts/evaluate-context-selection.ts'], outfile: 'dist/tests/evaluate-context-selection.cjs', external: ['better-sqlite3', 'sqlite-vec', 'playwright-core'] });
 await build({ ...common, entryPoints: ['scripts/evaluate-adaptive-recall.ts'], outfile: 'dist/tests/evaluate-adaptive-recall.cjs', external: ['better-sqlite3', 'sqlite-vec', 'playwright-core'] });
 await build({ ...common, entryPoints: ['scripts/evaluate-recall-answers.ts'], outfile: 'dist/tests/evaluate-recall-answers.cjs', external: ['better-sqlite3', 'sqlite-vec', 'playwright-core'] });
