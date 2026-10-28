@@ -2,10 +2,6 @@
 
 Use a portable MCP server when Ada needs another service's tools. Use **Apps > On this PC** to open an independently installed program registered on the desktop PC.
 
-## Research public sources
-
-With an available Codex subscription, Ada can use its selected model for substantial public research. Simple searches can use a separately configured Serper account. Research reports include source links and access limits; they are kept separate from saved original pages. Public research cannot replace authorization for private Google or Discord data.
-
 ## Check Google Calendar access
 
 Open **Settings > Plugins > Google Calendar and Tasks > Settings**. Choose **Set up Google connection**, or **Google setup guide** if a client is already configured. The numbered guide links to the project, both APIs, publishing status and Desktop app client creation. Keep the same Google Cloud project selected throughout.
