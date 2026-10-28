@@ -35,7 +35,8 @@ export function codexModelName(model: string) {
 }
 export const localChoice = { id: 'local/model', name: 'Local model', free: true } as const;
 export function isLocalModel(model: string) { return model === localChoice.id; }
-export const allModelChoices = [...modelChoices, cliChoice, ...codexChoices, localChoice] as const;
+/** Picker order: free routing, then subscriptions, then paid API models. */
+export const allModelChoices = [freeRouterChoice, ...codexChoices, ...modelChoices.slice(1), cliChoice, localChoice] as const;
 export type OpenRouterModel = { id: string; name: string; free: boolean; modalities: string[]; price: Price };
 /** Reserve local and subscription identities for their own adapters. */
 export function isOpenRouterModel(id: string) {
