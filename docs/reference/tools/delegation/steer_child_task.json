@@ -2,7 +2,7 @@
   "type": "function",
   "function": {
     "name": "steer_child_task",
-    "description": "Revise the goal of an active direct child using its last observed revision. Cannot resume owner-paused or stopped work. Supply the complete revised goal. Call alone.",
+    "description": "Revise active direct child work, or reuse a failed child whose run intent and released cleanup permit it, using its last observed revision. Cannot resume owner-paused, stopped or completed work. Supply the complete revised goal. Call alone.",
     "parameters": {
       "type": "object",
       "additionalProperties": false,

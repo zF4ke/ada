@@ -48,6 +48,7 @@ import { mcpToolNames } from '../mcp/tools.ts';
 import { mediaToolNames } from '../media/tools.ts';
 import { OperationObservations } from './operation-observations.ts';
 import { CodexPublicWebReleaseError } from '../codex/public-web.ts';
+import { completionExecutionArguments } from './completion-report.ts';
 import { registeredDeferredTools, resolveToolDiscovery, taskToolCatalog } from './tool-catalog.ts';
 import { taskGuidanceMessage } from './task-guidance.ts';
 import { importExternalThread } from '../thread-history/import-tool.ts';
@@ -895,6 +896,7 @@ export class WorkCoordinator extends EventEmitter {
       }
       if (attempt.outcome === 'pending') {
         let execution;
+        let completionArgs:Record<string,unknown>|undefined;
         try {
           if (proposal.name === 'ask_owner' && state.proposals!.length !== 1) throw new Error('Ask the owner separately from other operations.');
           if (proposal.name === 'finish_task') {
@@ -903,6 +905,7 @@ export class WorkCoordinator extends EventEmitter {
             const history = await this.persistence.work('attempts', task.id);
             const children = await this.persistence.work('childCompletionState', task.id);
             validateCompletionEvidence(history, evidence, proposal.arguments.outcome !== 'blocked' && children.requiresOwnedVerification);
+            completionArgs=completionExecutionArguments(task.id,proposal.arguments,history);
           }
           if (proposal.name === 'create_checkpoint') {
             if (state.proposals!.length !== 1) throw new Error('Create a checkpoint separately from other operations.');
@@ -978,7 +981,7 @@ export class WorkCoordinator extends EventEmitter {
             await this.persistence.work('markSent', claim, attempt!.id); return !signal.aborted;
           });
           else if (proposal.name === 'background_workspace') execution = await this.tools.backgroundOperation(this.persistence, task.id, proposal.arguments, signal, async () => { if (signal.aborted) return false; await this.persistence.work('markSent', claim, attempt!.id); return !signal.aborted; });
-          else execution = await this.tools.executeOperation(task.id, attempt.id, proposal.name, proposal.arguments, attempt.request, signal, async () => {
+          else execution = await this.tools.executeOperation(task.id, attempt.id, proposal.name, completionArgs??proposal.arguments, attempt.request, signal, async () => {
             if (signal.aborted) return false;
             await this.persistence.work('markSent', claim, attempt!.id); return !signal.aborted;
           });

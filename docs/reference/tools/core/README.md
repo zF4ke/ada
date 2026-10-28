@@ -26,6 +26,7 @@ Open a schema for its full description and exact input contract.
 | [`read_task_history`](read_task_history.json) | Read durable execution evidence for this task or an inherited source task, including results no longer in working context. |
 | [`read_web_sources`](read_web_sources.json) | Read up to eight independent HTTP(S) sources concurrently without a local browser, cookies or account credentials. |
 | [`report_task_progress`](report_task_progress.json) | Send the owner a useful finding or interim answer in Messages while this task continues. |
+| [`research_web`](research_web.json) | Research a bounded public-web question across sources using this task's selected Codex subscription model and reasoning effort. |
 | [`revise_knowledge`](revise_knowledge.json) | Create or revise evidence-backed statements, relationships, experiences, or groups. |
 | [`run_shell`](run_shell.json) | Run Windows PowerShell 5.1 in this task workspace, initially with ErrorActionPreference Stop. |
 | [`search_knowledge`](search_knowledge.json) | Expand unresolved memory facets in a single batch. |

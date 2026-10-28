@@ -203,6 +203,53 @@ test('derived research is admitted once and retained as a report rather than pub
  }finally{await f.close();}
 });
 
+test('research report completion reference delivers exact Markdown and caveats without rewriting the admitted reference',async()=>{
+ const report=derivedReport();report.answer='# Result\n\nAção, 日本語 and 🙂. [Original](https://example.org/source)\n\n'+
+  'An attributed supported finding. '.repeat(220)+'\n\nAccess limitation: one original was unavailable; this is a derived report, not publisher text.';
+ const binding={model:'codex/gpt-6.1-sol',effort:'low' as const,serviceTier:'default' as const,fingerprint:'a'.repeat(64)};
+ let phases=0,operationId='';
+ const f=await fixture(async request=>{
+  const selection=selectResearchOffer(request);if(selection)return selection;
+  if(phases++===0)return response(request,[proposal('research_web',{question:'Compare public evidence and state material limits.'})]);
+  if(phases===2){operationId=lastTool(request)!.operationId;return response(request,[proposal('finish_task',{summary:{researchOperationId:operationId},files:[],evidence:[operationId]})]);}
+  return response(request,[proposal('finish_task',{summary:'The completion reference was rejected.',files:[],evidence:[operationId]})]);
+ },undefined,undefined,undefined,undefined,{researchWebAvailable:()=>true,prepareResearchWeb:async()=>binding,researchWeb:async()=>report});
+ try{
+  const command={...start('Deliver the reviewed public report.'),model:binding.model};await f.work.command(command);
+  await until(async()=>(await f.persistence.work('task',command.taskId))?.status==='completed');
+  const task=(await f.persistence.work('task',command.taskId))!;
+  assert.equal((task.continuation as {result:{summary:string}}).result.summary,report.answer);
+  const history=await f.persistence.work('attempts',command.taskId),finish=history.find(attempt=>attempt.adapter==='finish_task'&&attempt.outcome==='succeeded')!;
+  assert.deepEqual((finish.request as {summary:unknown}).summary,{researchOperationId:operationId});
+  assert.equal((finish.result as {summary:string}).summary,report.answer);assert.equal(typeof (finish.result as {summary:unknown}).summary,'string');
+  const finalModel=history.filter(attempt=>attempt.adapter==='model').at(-1)!;
+  assert.deepEqual((finalModel.result as ModelAttempt).tools!.find(tool=>tool.name==='finish_task')!.arguments.summary,{researchOperationId:operationId});
+  assert.ok(Buffer.byteLength(JSON.stringify((finish.request as {summary:unknown}).summary))<100);assert.equal(phases,2);assert.deepEqual(f.faults,[]);
+ }finally{await f.close();}
+});
+
+test('research report completion reference rejects a partial report and preserves ordinary blocked text completion',async()=>{
+ const report=derivedReport();report.truncated=true;
+ const binding={model:'codex/gpt-6.1-sol',effort:'low' as const,serviceTier:'default' as const,fingerprint:'a'.repeat(64)};
+ let phases=0,operationId='';
+ const f=await fixture(async request=>{
+  const selection=selectResearchOffer(request);if(selection)return selection;
+  if(phases++===0)return response(request,[proposal('research_web',{question:'Read public evidence.'})]);
+  if(phases===2){operationId=lastTool(request)!.operationId;return response(request,[proposal('finish_task',{summary:{researchOperationId:operationId},files:[],evidence:[operationId]})]);}
+  const error=lastTool(request)!.result.error;assert.ok(typeof error==='string');assert.match(error,/untruncated/);
+  return response(request,[proposal('finish_task',{outcome:'blocked',summary:'The retained report is partial; required evidence remains unavailable.',files:[],evidence:[operationId]})]);
+ },undefined,undefined,undefined,undefined,{researchWebAvailable:()=>true,prepareResearchWeb:async()=>binding,researchWeb:async()=>report});
+ try{
+  const command={...start('Reject a partial completion reference.'),model:binding.model};await f.work.command(command);
+  await until(async()=>(await f.persistence.work('task',command.taskId))?.status==='failed');
+  const history=await f.persistence.work('attempts',command.taskId),finishes=history.filter(attempt=>attempt.adapter==='finish_task');
+  assert.deepEqual(finishes.map(attempt=>attempt.outcome),['failed','succeeded']);
+  assert.equal((finishes[0]!.result as {summary?:unknown}).summary,undefined);
+  assert.equal((finishes[1]!.result as {summary:string}).summary,'The retained report is partial; required evidence remains unavailable.');
+  assert.deepEqual(f.faults,[]);
+ }finally{await f.close();}
+});
+
 for(const control of ['stop','erase'] as const)test(`derived research does not publish a late report after ${control}`,async()=>{
  let entered!:()=>void,finish!:()=>void,phase=0,calls=0;const started=new Promise<void>(resolve=>entered=resolve),released=new Promise<void>(resolve=>finish=resolve);
  const binding={model:'codex/gpt-6.1-sol',effort:'low' as const,serviceTier:'default' as const,fingerprint:'a'.repeat(64)};

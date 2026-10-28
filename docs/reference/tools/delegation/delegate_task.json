@@ -2,7 +2,7 @@
   "type": "function",
   "function": {
     "name": "delegate_task",
-    "description": "Create owned child work for a distinct part of this task. It inherits this task model and original owner source, gets its own workspace, and stops when its parent stops. Supply a complete goal and relevant context. Dependencies may name existing direct children. Creation is not completion. Call alone.",
+    "description": "The owner root may create up to three unfinished or failed direct children for substantial independent outcomes. Keep simple or tightly coupled work inline. Children cannot delegate recursively; they can ask the root to repartition scope. Completed or stopped children free slots after release. Failed children keep their slot; reuse them or handle their scope inline. Children inherit the root model and source, get separate workspaces, and pause or stop with the parent. Supply a complete goal and relevant context. Dependencies may name existing direct children. Creation is not completion. Call alone.",
     "parameters": {
       "type": "object",
       "additionalProperties": false,
