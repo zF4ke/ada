@@ -1060,9 +1060,7 @@ test('model context limits create a durable handoff and earlier evidence can be 
     assert.equal(request.messages[1]?.content, 'Keep the original owner goal.');
     if (phase++ === 0) return response(request, [proposal('read_file', { path: 'evidence.txt' })]);
     if (phase === 2) {
-      assert.ok(request.tools?.some(tool => tool.function.name === 'compact_task_context'));
-      assert.ok(request.tools?.some(tool => tool.function.name === 'read_task_history'));
-      assert.ok(request.tools?.some(tool => tool.function.name === 'read_file'), 'Projected optional evidence must not hide normal task tools.');
+      assert.deepEqual(request.tools?.map(tool => tool.function.name), ['compact_task_context'], 'Context pressure offers only the handoff tool until the working history is reduced.');
       const previous = lastTool(request)!; operationId = previous.operationId;
       assert.equal(previous.resultOmitted, true);
       assert.deepEqual(previous.retrieval, { tool: 'read_task_history', operationId, offset: 0 });
@@ -1071,6 +1069,8 @@ test('model context limits create a durable handoff and earlier evidence can be 
     if (phase === 3) {
       assert.ok(request.messages.some(message => String(message.content).includes('workingContext')));
       assert.ok(!JSON.stringify(request.messages).includes('Decisive retained evidence.'));
+      assert.ok(request.tools?.some(tool => tool.function.name === 'read_task_history'));
+      assert.ok(request.tools?.some(tool => tool.function.name === 'read_file'), 'Normal task tools return after the pressure handoff.');
       return response(request, [proposal('read_task_history', { operationId })]);
     }
     const message = request.messages.filter(message => message.role === 'tool').at(-1)!;
