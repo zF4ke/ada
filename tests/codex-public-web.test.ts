@@ -13,6 +13,8 @@ const route: ResearchWebRoute = { model: 'fixture-sol', effort: 'low', serviceTi
 async function fixture(options: { mode?: string; version?: string; catalogChanges?: boolean; deadlineMs?: number; launchDelayMs?: number; releaseUncertain?: boolean; closeFails?: boolean; closeHangs?: boolean; resolver?: PublicResolver } = {}) {
   const directory = await mkdtemp(join(tmpdir(), 'Ada public web test ')), trace = join(directory, 'trace.jsonl');
   let client: CodexClient | undefined, actualClose: (() => Promise<void>) | undefined, catalogChecks = 0;
+  let started!: () => void;
+  const turnStarted = new Promise<void>(resolve => { started = resolve; });
   const launch = async (cwd: string, model: string, signal: AbortSignal) => {
     assert.equal(model, route.model);
     const file = join(cwd, 'fake.cjs');
@@ -38,6 +40,7 @@ if(m.method==='turn/start'){note('turn/started',{threadId,turn:{id:turnId}});if(
 if(m.method==='turn/interrupt'){reply(m,{});note('turn/completed',{threadId,turn:{id:turnId,status:'interrupted'}});}
 });process.stdin.on('end',()=>process.exit(0));`);
     client = new CodexClient({ executable: process.execPath, arguments: [file], cwd }, undefined, { identity: 'a'.repeat(64), async current() { return !options.catalogChanges || ++catalogChecks === 1; } });
+    client.on('notification', (method: string) => { if (method === 'turn/started') started(); });
     try { await client.initialize(signal); } catch (error) { await client.close(); throw error; }
     actualClose = client.close.bind(client);
     if (options.releaseUncertain) { client.released = () => false; client.confirmReleased = async () => false; }
@@ -47,7 +50,7 @@ if(m.method==='turn/interrupt'){reply(m,{});note('turn/completed',{threadId,turn
     return client;
   };
   const backend = new CodexPublicWeb(directory, launch, options.deadlineMs ?? 2000, options.resolver ?? (async () => ['8.8.8.8']));
-  return { backend, directory, client: () => client,
+  return { backend, directory, turnStarted, client: () => client,
     async trace() { return (await readFile(trace, 'utf8')).trim().split('\n').map(line => JSON.parse(line)); },
     async clean() { if (actualClose) await actualClose().catch(() => {}); else await client?.close().catch(() => {}); assert.equal(dirname(resolve(directory)), resolve(tmpdir())); assert.ok(basename(directory).startsWith('Ada public web test ')); await rm(directory, { recursive: true, force: true }); },
   };
@@ -118,12 +121,16 @@ for (const mode of ['early', 'duplicate', 'large-metadata', 'null-results']) tes
   } finally { await f.clean(); }
 });
 
-for (const useDeadline of [false, true]) test(`public research ${useDeadline ? 'deadline' : 'owner stop'} interrupts and releases pending work`, async () => {
-  const f = await fixture({ mode: 'hold', deadlineMs: useDeadline ? 100 : 2000 }), abort = new AbortController();
+for (const useDeadline of [false, true]) test(`public research ${useDeadline ? 'deadline' : 'owner stop'} interrupts and releases pending work`, { timeout: 10_000 }, async context => {
+  if (useDeadline) context.mock.timers.enable({ apis: ['setTimeout'] });
+  const f = await fixture({ mode: 'hold', deadlineMs: 2000 }), abort = new AbortController();
   try {
     const running = f.backend.run(route, { question: 'Synthetic public question' }, abort.signal);
-    if (!useDeadline) setTimeout(() => abort.abort(new Error('Owner stopped research.')), 100);
-    await assert.rejects(running, useDeadline ? /time limit/ : /Owner stopped/);
+    const rejected = assert.rejects(running, useDeadline ? /time limit/ : /Owner stopped/);
+    await f.turnStarted;
+    if (useDeadline) context.mock.timers.tick(2000);
+    else abort.abort(new Error('Owner stopped research.'));
+    await rejected;
     assert.ok(f.client()?.released()); assert.ok((await f.trace()).some(m => m.method === 'turn/interrupt'));
   } finally { await f.clean(); }
 });
