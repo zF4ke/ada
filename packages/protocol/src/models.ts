@@ -65,7 +65,7 @@ export type ModelMetadata = {
 };
 export const modelReasoningEfforts = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const;
 export type ModelReasoningEffort = typeof modelReasoningEfforts[number];
-export type ModelRoute = { model: string; providers: string[]; charging: 'free' | 'paid' | 'subscription' | 'local'; effort?: CodexEffort; reasoningEffort?: ModelReasoningEffort; routing?: 'free-models'; providerSelection?: 'automatic' | 'manual' };
+export type ModelRoute = { model: string; providers: string[]; charging: 'free' | 'paid' | 'subscription' | 'local'; effort?: CodexEffort; nativeWeb?: boolean; reasoningEffort?: ModelReasoningEffort; routing?: 'free-models'; providerSelection?: 'automatic' | 'manual' };
 export function modelRouteProviders(metadata: ModelMetadata | undefined, route: ModelRoute): string[] {
   return route.providerSelection === 'automatic' ? [...new Set(metadata?.endpoints.map(endpoint => endpoint.provider) ?? [])] : route.providers;
 }
@@ -90,11 +90,27 @@ export type ModelConfiguration = {
   zenPolicy?: string;
   zenCharge?: { attemptId: string; cost: string; observedAt: string };
 };
-export type ModelState = { configuration: ModelConfiguration; catalog: ModelMetadata[]; openRouterModels?: OpenRouterModel[]; embeddingMetadata: ModelMetadata | null; configured: boolean; liveVerified: string[]; connections?: { openrouter: boolean; zen: boolean; opencodecli: boolean; codex?: boolean; local?: boolean }; local?: LocalModelDiscovery & { error?: string }; zenPolicy?: ZenPolicy | null; codex?: { available: boolean; error?: string; usedPercent: number | null } };
+export type ModelState = { nativeWebSupported?: boolean; configurationRevision?: string; configuration: ModelConfiguration; catalog: ModelMetadata[]; openRouterModels?: OpenRouterModel[]; embeddingMetadata: ModelMetadata | null; configured: boolean; liveVerified: string[]; connections?: { openrouter: boolean; zen: boolean; opencodecli: boolean; codex?: boolean; local?: boolean }; local?: LocalModelDiscovery & { error?: string }; zenPolicy?: ZenPolicy | null; codex?: { available: boolean; error?: string; usedPercent: number | null } };
 export type ModelUsage = { inputTokens: number | null; outputTokens: number | null; cachedInputTokens?: number; cacheWriteInputTokens?: number; cost: number | null; accounting: 'observed' | 'unknown'; inputScope?: 'request'; billing?: 'subscription'; costDecimal?: string; native?: Record<string, unknown>; accountingError?: string };
 export type ToolFailure = { kind: 'json' | 'schema' | 'unknown_tool' | 'identity'; tool: string;
   issues: { path: string; schema: string; keyword: string; message: string }[] };
+export type NativePublicWebGrant = {
+  version: 1; policy: 'codex-native-public-web-v1'; taskId: string; taskRevision: number; generation: string; activationId: string; operationId: string;
+};
+export type NativeWebObservation = {
+  id: string; threadId: string; turnId: string; state: 'started' | 'completed'; query: string;
+  action: { type: 'search'; query?: string | null; queries?: string[] | null } | { type: 'openPage'; url?: string | null } | { type: 'findInPage'; url?: string | null; pattern?: string | null } | { type: 'other' } | null;
+  results?: unknown[] | null;
+};
+export type NativePublicWebEvidence = {
+  grant: NativePublicWebGrant;
+  binding: { account: string; model: string; effort: CodexEffort; tier: 'default'; providerBase: string; catalog: string; executableVersion: string };
+  observations: NativeWebObservation[]; observationCount?: number; derived: true; originalBodies: false; turnCompleted: boolean;
+  release?: { released: false; processAttemptId?: string };
+};
 export type ModelAttempt = {
+  nativePublicWeb?: NativePublicWebEvidence;
+  nativeRelease?: { released: false; processAttemptId?: string };
   thinking?: { text: string; kind: 'reasoning' | 'summary'; truncated?: boolean };
   id: string; model: string; startedAt: string; endedAt?: string; providerId?: string; servedModel?: string;
   status: 'running' | 'complete' | 'limited' | 'refused' | 'failed' | 'interrupted';

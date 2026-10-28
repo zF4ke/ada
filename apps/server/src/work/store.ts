@@ -732,6 +732,27 @@ export class WorkStore {
     if (!uuid(observation.id) || !['succeeded', 'failed', 'cancelled', 'uncertain'].includes(observation.outcome) || typeof observation.released !== 'boolean') invalid('Invalid attempt observation.');
     if (observation.retryAt && (observation.outcome !== 'failed' || !observation.released || !Number.isFinite(Date.parse(observation.retryAt)))) invalid('Invalid retry schedule.');
     return this.db.transaction(() => {
+      const admitted = this.attempt(observation.attemptId);
+      const request = admitted?.adapter === 'model' ? admitted.request as { nativePublicWeb?: import('../../../../packages/protocol/src/models.ts').NativePublicWebGrant } : undefined;
+      if (admitted && request?.nativePublicWeb && observation.result && typeof observation.result === 'object') {
+        const result = observation.result as ModelAttempt, grant = request.nativePublicWeb;
+        let current = false;
+        try {
+          this.current({ taskId: admitted.taskId, revision: admitted.taskRevision, generation: admitted.generation });
+          this.checkContext(admitted.taskId, grant.activationId);
+          current = grant.taskId === admitted.taskId && grant.operationId === admitted.operationId &&
+            grant.taskRevision === admitted.taskRevision && grant.generation === admitted.generation &&
+            (!result.nativePublicWeb || isDeepStrictEqual(result.nativePublicWeb.grant, grant));
+        } catch { /* A released attempt still records accounting after Stop or context invalidation. */ }
+        if (!current) {
+          observation = { ...observation, retryAt: undefined, outcome: observation.released ? 'cancelled' : 'uncertain', result: {
+            id: result.id, model: result.model, startedAt: result.startedAt, endedAt: result.endedAt, usage: result.usage,
+            status: 'interrupted', text: '', error: 'The admitted native web context changed before publication.',
+            ...(result.failure?.code === 'codex_release_uncertain' ? { failure: result.failure } : {}),
+            ...(result.nativeRelease ? { nativeRelease: result.nativeRelease } : {}),
+          } };
+        }
+      }
       const hash = fingerprint(observation);
       const prior = this.db.prepare('SELECT fingerprint FROM operation_observation WHERE observation_id=?').get(observation.id) as { fingerprint: string } | undefined;
       if (prior) {

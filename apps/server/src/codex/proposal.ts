@@ -14,7 +14,7 @@ import { LiveCodexProposals } from './live-proposal.ts';
 import { codexInput } from './input.ts';
 import { assertCodexItemTypes } from './item-policy.ts';
 
-export type CodexProposalRequest = { model?: string; effort?: CodexEffort; sessionId?: string; messages: ChatMessage[]; tools?: ToolSchema[]; toolChoice?: 'required' };
+export type CodexProposalRequest = { model?: string; effort?: CodexEffort; sessionId?: string; messages: ChatMessage[]; tools?: ToolSchema[]; toolChoice?: 'required'; nativePublicWeb?: import('../../../../packages/protocol/src/models.ts').NativePublicWebGrant; authorizeNativeWeb?: () => Promise<void> };
 type Request = CodexProposalRequest;
 
 /** Codex only proposes. Ada's existing admission and execution journal owns every effect. */

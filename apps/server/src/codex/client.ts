@@ -5,6 +5,7 @@ import { StringDecoder } from 'node:string_decoder';
 import { dirname, join } from 'node:path';
 import { access } from 'node:fs/promises';
 import { OwnedStdio } from '../work/owned-stdio.ts';
+import { WindowsProcess } from '../work/process.ts';
 import { buildIdentity } from '../build-identity.ts';
 import { CodexCatalogError, prepareCodexCatalog } from './catalog.ts';
 
@@ -30,7 +31,11 @@ export class CodexClient extends EventEmitter {
   private readonly exited: Promise<void>;
   private handler?: (method: string, params: RpcObject) => Promise<unknown>;
   private closing?: Promise<void>;
-  constructor(launch: Launch, private readonly cleanup?: () => Promise<unknown>) {
+  private agent = '';
+  get serverAgent() { return this.agent; }
+  get releaseAttemptId() { return this.child instanceof OwnedStdio ? this.child.attemptId : undefined; }
+  async confirmReleased() { return this.child instanceof OwnedStdio ? this.child.released() || await new WindowsProcess().probeReleased(this.child.attemptId) : this.child.exitCode !== null || this.child.signalCode !== null; }
+  constructor(launch: Launch, private readonly cleanup?: () => Promise<unknown>, readonly catalog?: Pick<Awaited<ReturnType<typeof prepareCodexCatalog>>, 'identity' | 'current'>) {
     super();
     this.child = launch.owned ? new OwnedStdio(launch) : spawn(launch.executable, launch.arguments, { cwd: launch.cwd, env: launch.env, windowsHide: true, stdio: 'pipe' });
     const decoder = new StringDecoder('utf8');
@@ -105,9 +110,10 @@ export class CodexClient extends EventEmitter {
       try { this.send({ id, method, params }); } catch { stop('Codex request could not be written.'); }
     });
   }
-  async initialize() {
-    const result = await this.request('initialize', { clientInfo: { name: 'ada', title: 'Ada', version: buildIdentity.version }, capabilities: { experimentalApi: true } });
-    this.send({ method: 'initialized' }); return record(result);
+  async initialize(signal?: AbortSignal) {
+    const result = await this.request('initialize', { clientInfo: { name: 'ada', title: 'Ada', version: buildIdentity.version }, capabilities: { experimentalApi: true } }, { signal });
+    const initialized = record(result); this.agent = typeof initialized.userAgent === 'string' ? initialized.userAgent : '';
+    this.send({ method: 'initialized' }); return initialized;
   }
   close() {
     return this.closing ??= (async () => {
@@ -138,7 +144,8 @@ async function codexCommand(): Promise<CodexCommand> {
   };
   return resolveCodexCommand(installed, await find('codex.exe'), await find('codex.cmd'), process.execPath);
 }
-export async function launchCodex(cwd: string) {
+export async function launchCodex(cwd: string, signal?: AbortSignal) {
+  signal?.throwIfAborted();
   const env = codexEnvironment(process.env);
   const command = await codexCommand();
   const launch = (configuration: string[]) => ({ executable: command.executable, arguments: [...command.arguments, '-c', 'model_provider="openai"', ...configuration, 'app-server', '--stdio'], cwd, env, owned: true });
@@ -149,12 +156,12 @@ export async function launchCodex(cwd: string) {
     if (!(error instanceof CodexCatalogError) || error.reason !== 'missing') throw error;
     // Initial setup may need the CLI to fetch account model metadata. No turn runs here.
     const discovery = new CodexClient(launch([]));
-    try { await discovery.initialize(); await discovery.request('model/list', { includeHidden: true }); }
+    try { await discovery.initialize(signal); await discovery.request('model/list', { includeHidden: true }, { signal }); }
     finally { await discovery.close(); }
     catalog = await prepare();
   }
-  const client = new CodexClient(launch(['-c', `model_catalog_json=${JSON.stringify(catalog.path)}`]), catalog.cleanup);
-  try { await client.initialize(); return client; } catch (error) { await client.close(); throw error; }
+  const client = new CodexClient(launch(['-c', `model_catalog_json=${JSON.stringify(catalog.path)}`]), catalog.cleanup, catalog);
+  try { await client.initialize(signal); signal?.throwIfAborted(); return client; } catch (error) { await client.close(); throw error; }
 }
 
 /** Keep account location and network configuration, without inheriting another agent's live identity. */

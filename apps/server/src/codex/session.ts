@@ -7,6 +7,7 @@ import { codexErrorCode, codexTurnError } from './errors.ts';
 import type { ModelProgressReport } from '../models/progress-stream.ts';
 import { CodexObservedResult } from './tool-result.ts';
 import { toolSchemaIssues } from '../models/tool-schema-issues.ts';
+import { NativeWebItems } from './native-web.ts';
 export type CodexInput = { type: 'text'; text: string } | { type: 'image'; url: string; detail?: 'auto' | 'low' | 'high' } | { type: 'localImage'; path: string; detail?: 'auto' | 'low' | 'high' };
 
 export const codexToolNamespace = 'ada';
@@ -55,8 +56,18 @@ export class CodexSession {
   private closed = false;
   private disconnected = false;
   private closing?: Promise<void>;
+  readonly nativeWebItems = new NativeWebItems();
+  private boundaryFailure?: Error;
   private readonly onDisconnect = () => { this.disconnected = true; this.waiter?.reject(new Error('Codex disconnected; the turn needs reconciliation.')); };
   private readonly notification = (method: string, params: RpcObject) => {
+    if (this.nativeWeb && (method === 'item/started' || method === 'item/completed')) {
+      try {
+        const item = record(params.item);
+        if (item.type === 'webSearch') this.nativeWebItems.accept(method, params, this.threadId!, this.activeTurn!);
+        else if (!['userMessage', 'agentMessage', 'reasoning', 'plan', 'dynamicToolCall', 'contextCompaction'].includes(String(item.type))) throw new Error('Unexpected native tool item.');
+        this.webChanged?.();
+      } catch { this.boundaryFailure = new Error('Codex used an unexpected native item or web observation.'); this.waiter?.reject(this.boundaryFailure); void this.client.close(); }
+    }
     if (params.threadId !== this.threadId) return;
     if (method === 'turn/started' && this.activeTurn === 'starting') {
       const turn = record(params.turn); if (typeof turn.id === 'string') this.activeTurn = turn.id;
@@ -105,7 +116,7 @@ export class CodexSession {
     }
   };
   constructor(private readonly client: CodexClient, private readonly model = requestedCodexModel, private readonly progress?: ModelProgressReport,
-    private readonly rejectedTool?: (failure: ToolFailure) => void) {
+    private readonly rejectedTool?: (failure: ToolFailure) => void, private readonly nativeWeb = false, private readonly webChanged?: () => void) {
     client.on('notification', this.notification); client.on('disconnect', this.onDisconnect);
   }
   start(cwd: string, instructions: string, tools: ToolSchema[], handler: ToolHandler, ephemeral = false, nativeResults = false) { return this.open(cwd, instructions, tools, handler, undefined, ephemeral, nativeResults); }
@@ -119,12 +130,17 @@ export class CodexSession {
     const config = record(effective.config);
     const servers = config.mcp_servers && typeof config.mcp_servers === 'object' ? Object.keys(record(config.mcp_servers)) : [];
     if (servers.some(name => !/^[a-zA-Z0-9_-]+$/.test(name))) throw new Error('An inherited MCP server name cannot be disabled through this adapter.');
-    const overrides = { ...minimalCodexConfig, ...Object.fromEntries(servers.map(name => [`mcp_servers.${name}.enabled`, false])) };
+    const overrides = { ...minimalCodexConfig, ...(this.nativeWeb ? { web_search: 'live', 'features.standalone_web_search': true } : {}), ...Object.fromEntries(servers.map(name => [`mcp_servers.${name}.enabled`, false])) };
     const validators = new Map(tools.map(tool => [tool.function.name, new Ajv({ strict: false }).compile(tool.function.parameters)]));
     this.client.onRequest(async (method, params) => {
-      if (this.closed || method !== 'item/tool/call' || params.threadId !== this.threadId || typeof params.turnId !== 'string' || typeof params.callId !== 'string' || typeof params.tool !== 'string' || params.namespace !== codexToolNamespace || params.turnId !== this.activeTurn) throw new Error('Unowned Codex request.');
+      if (this.closed || method !== 'item/tool/call' || params.threadId !== this.threadId || typeof params.turnId !== 'string' || typeof params.callId !== 'string' || typeof params.tool !== 'string' || params.namespace !== codexToolNamespace || params.turnId !== this.activeTurn) {
+        const error = new Error('Unowned Codex request.');
+        if (this.nativeWeb) { this.boundaryFailure = error; this.waiter?.reject(error); void this.client.close(); }
+        throw error;
+      }
       this.progress?.('tool-proposal');
       const validate = validators.get(params.tool), args = record(params.arguments);
+      if (!validate && this.nativeWeb) { const error = new Error('Unadvertised Codex request.'); this.boundaryFailure = error; this.waiter?.reject(error); void this.client.close(); throw error; }
       if (!validate || !validate(args)) {
         const failure: ToolFailure = { kind: validate ? 'schema' : 'unknown_tool', tool: params.tool.slice(0, 64),
           issues: validate ? toolSchemaIssues(validate.errors, validate.schema, args) : [] };
@@ -173,6 +189,7 @@ export class CodexSession {
     if (!this.threadId || this.activeTurn || this.closed || this.disconnected) throw new Error('Codex session is not ready for a turn.');
     this.baseline = this.totals ? { ...this.totals } : null;
     this.completed.clear(); this.toolCalls.clear();
+    this.nativeWebItems.clear();
     this.texts.clear(); this.itemTypes.clear(); this.compacted = false;
     this.usage = { inputTokens: null, outputTokens: null, totalTokens: null, billing: 'subscription', cost: null };
     // Reserve the session while turn/start is in flight; completion can arrive before its response.
@@ -194,6 +211,7 @@ export class CodexSession {
   observation() {
     return { text: [...this.texts.values()].join('\n'), usage: { ...this.usage }, contextWindow: this.contextWindow, itemTypes: [...this.itemTypes], compactionSequence: this.compactionSequence };
   }
+  assertNativeWebCompleted() { if (this.boundaryFailure) throw this.boundaryFailure; this.nativeWebItems.assertCompleted(); }
   async compact() {
     if (!this.threadId || this.activeTurn || this.closed || this.disconnected) throw new Error('Codex session is not ready for compaction.');
     this.baseline = this.totals ? { ...this.totals } : null;

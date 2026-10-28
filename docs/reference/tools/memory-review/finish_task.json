@@ -126,7 +126,7 @@
         },
         "evidence": {
           "type": "array",
-          "description": "Exact operationId strings from successful tool result receipts that verify the result. Never descriptions, tool names or native tool-call IDs. Use [] for a purely textual answer without executed checks.",
+          "description": "Exact operationId strings for successful observed checks. An admitted native-web model operation qualifies when its trusted reads support the result; model text alone does not. Never descriptions, tool names or native call IDs. Use [] for a purely textual answer without executed checks.",
           "items": {
             "type": "string"
           }

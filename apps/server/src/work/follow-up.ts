@@ -95,7 +95,12 @@ export function projectInheritedContext(message:ChatMessage,budget:number):ChatM
   const source=payload?.previousTaskContext as Snapshot|undefined;
   if(!source||payload.authority!=='historical_evidence'||!(payload.priorActionsAlreadyExecuted===true||source.partial===true&&payload.sourceExecutionStateInherited===false)||typeof source.sourceTaskId!=='string'||!Array.isArray(source.messages))return message;
   for(const [count,characters] of [[16,8192],[8,4096],[4,1024],[0,256]] as const){
-    const shorten=(text:unknown)=>typeof text==='string'?text.slice(0,characters):undefined;
+    const shorten=(text:unknown)=>{
+      if(typeof text!=='string')return undefined;
+      let end=Math.min(text.length,characters);
+      if(end<text.length&&/[\uD800-\uDBFF]/.test(text[end-1]??'')&&/[\uDC00-\uDFFF]/.test(text[end]??''))end--;
+      return text.slice(0,end);
+    };
     const owner=source.ownerSource as Record<string,unknown>|null;
     const result=source.result as {summary?:string;files?:unknown[]}|null;
     const preview={sourceTaskId:source.sourceTaskId,sourceRevision:source.sourceRevision,sourceCreatedAt:source.sourceCreatedAt,sourceCompletedAt:source.sourceCompletedAt,sourceStatus:source.sourceStatus,partial:source.partial,qualifications:source.qualifications,maximumAttemptRowid:source.maximumAttemptRowid,

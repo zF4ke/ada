@@ -13,6 +13,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { CommandError, parseInput, type InputAcceptedEvent, type ConversationEvent, type InputCommand, type RuntimeInfo, type Snapshot } from '../../../packages/protocol/src/index.ts';
 import type { ModelAttempt, ModelConfiguration } from '../../../packages/protocol/src/models.ts';
+import { nativeAccountingOnly } from './models/native-accounting.ts';
 import { WorkStore } from './work/store.ts';
 import { desktopTaskSnapshot, presentTask } from './work/presentation.ts';
 import { taskClock } from './work/task-clock.ts';
@@ -338,6 +339,7 @@ export class ConversationStore {
     return row ? JSON.parse(row.value) as ModelAttempt : undefined;
   }
   beginModelAttempt(attempt: ModelAttempt, fingerprint: string): { attempt: ModelAttempt; created: boolean } {
+    attempt = nativeAccountingOnly(attempt);
     if (this.database.prepare('SELECT 1 FROM erased_model_attempt WHERE attempt_id=?').get(attempt.id)) throw new CommandError('conflict', 'This attempt used deleted context.');
     const prior = this.database.prepare('SELECT fingerprint,value FROM model_attempt WHERE attempt_id=?').get(attempt.id) as { fingerprint: string; value: string } | undefined;
     if (prior) {
@@ -348,6 +350,7 @@ export class ConversationStore {
     return { attempt, created: true };
   }
   saveModelAttempt(attempt: ModelAttempt) {
+    attempt = nativeAccountingOnly(attempt);
     if (this.database.prepare('SELECT 1 FROM erased_model_attempt WHERE attempt_id=?').get(attempt.id)) {
       attempt = { ...attempt, text: '', error: 'Content deleted.' };
       delete attempt.tools; delete attempt.continuation; delete attempt.failure; delete attempt.thinking;

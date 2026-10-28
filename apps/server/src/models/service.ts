@@ -22,6 +22,8 @@ import { routeGeneration } from './generation-policy.ts';
 import { AttemptProgress } from './attempt-progress.ts';
 import { appendThinking } from './visible-thinking.ts';
 import { resolveRetainedImages } from './retained-images.ts';
+import { NativeWebReleaseError, nativeWebDigest, validateNativeWebGrant, type NativeWebAdmission } from '../codex/native-web.ts';
+import { nativeAccountingOnly } from './native-accounting.ts';
 
 export { defaultConfiguration, validateConfiguration } from './configuration.ts';
 import { defaultConfiguration, validateConfiguration, retainLocalModelSettings } from './configuration.ts';
@@ -43,6 +45,7 @@ export class ModelService extends EventEmitter {
   private readonly lifetime = new AbortController();
   private readonly preparing = new Set<Promise<unknown>>();
   private configurationWrites: Promise<unknown> = Promise.resolve();
+  private readonly nativeResults = new Map<string, { attempt: ModelAttempt; authorize(): Promise<void> }>();
   private readonly accounting: AccountingReconciler;
   private changeConfiguration<T>(change: () => Promise<T>): Promise<T> {
     const pending = this.configurationWrites.then(change); this.configurationWrites = pending.catch(() => undefined); return pending;
@@ -52,8 +55,8 @@ export class ModelService extends EventEmitter {
     void pending.then(() => this.preparing.delete(pending), () => this.preparing.delete(pending));
     return pending;
   }
-  constructor(private readonly persistence: Persistence, private readonly directory: string, readonly catalog = new ModelCatalog(), private readonly adapter = new OpenRouter(), credentials = new ModelCredentials(directory), zen?: { catalog: ZenCatalog; adapter: Zen; credentials: ModelCredentials }, cli?: OpenCodeCli, local = new LocalModels()) {
-    super(); this.credentials = credentials; this.codex = new CodexRoute(directory); this.cli = cli ?? new OpenCodeCli(); this.local = local;
+  constructor(private readonly persistence: Persistence, private readonly directory: string, readonly catalog = new ModelCatalog(), private readonly adapter = new OpenRouter(), credentials = new ModelCredentials(directory), zen?: { catalog: ZenCatalog; adapter: Zen; credentials: ModelCredentials }, cli?: OpenCodeCli, local = new LocalModels(), codex = new CodexRoute(directory)) {
+    super(); this.credentials = credentials; this.codex = codex; this.cli = cli ?? new OpenCodeCli(); this.local = local;
     this.accounting = new AccountingReconciler(persistence, adapter, credentials, attempt => this.emit('attempt', attempt));
     this.zen = zen ?? { catalog: new ZenCatalog(), adapter: new Zen(), credentials: new ModelCredentials(directory, process.env.OPENCODE_API_KEY ?? '', 'zen') };
   }
@@ -73,7 +76,7 @@ export class ModelService extends EventEmitter {
   }
   state(): ModelState {
     const connections = { local: Boolean(this.configuration.local), openrouter: this.credentials.configured(), zen: this.zen.credentials.configured(), opencodecli: this.zen.credentials.configured(), codex: this.codex.state().available };
-    return { configuration: structuredClone(this.configuration), catalog: [...this.catalog.read(), this.zen.catalog.read(), cliCatalogEntry(), ...this.codex.read(), localMetadata(this.configuration.local)], openRouterModels: this.catalog.inventory(), local: structuredClone(this.localState), embeddingMetadata: this.catalog.readEmbedding(),
+    return { nativeWebSupported: true, configurationRevision: nativeWebDigest(this.configuration), configuration: structuredClone(this.configuration), catalog: [...this.catalog.read(), this.zen.catalog.read(), cliCatalogEntry(), ...this.codex.read(), localMetadata(this.configuration.local)], openRouterModels: this.catalog.inventory(), local: structuredClone(this.localState), embeddingMetadata: this.catalog.readEmbedding(),
       configured: isLocalModel(this.configuration.selected) ? connections.local : isCodexModel(this.configuration.selected) ? this.codex.configured(this.configuration.selected) : this.configuration.selected === zenChoice.id || this.configuration.selected === cliChoice.id ? connections.zen : connections.openrouter, connections, codex: this.codex.state(), zenPolicy: this.zen.catalog.policy(), liveVerified: [...this.verified] };
   }
   async refresh() { await Promise.allSettled([this.catalog.refresh(this.configuration.routes.map(route => route.model)), this.zen.catalog.refresh(), this.codex.refresh(), this.refreshLocal()]); return this.state(); }
@@ -129,7 +132,10 @@ export class ModelService extends EventEmitter {
     const outputLimits = endpoints?.flatMap(endpoint => endpoint.maxOutputTokens ? [endpoint.maxOutputTokens] : []) ?? [];
     return { contextLength, ...(outputLimits.length ? { maxOutputTokens: Math.min(...outputLimits) } : {}) };
   }
-  configure(raw: unknown) { return this.changeConfiguration(() => this.configureNow(raw)); }
+  configure(raw: unknown, expectedRevision?: string) { return this.changeConfiguration(() => {
+    if (expectedRevision !== undefined && expectedRevision !== nativeWebDigest(this.configuration)) throw new ModelError('configuration_changed', 'Model settings changed. Read the current settings and apply your change again.');
+    return this.configureNow(raw);
+  }); }
   previewConfigurationRestore(raw: unknown) {
     const saved = validateConfiguration(raw);
     const configuration = { ...saved, zenPolicy: this.configuration.zenPolicy, zenCharge: this.configuration.zenCharge };
@@ -167,7 +173,9 @@ export class ModelService extends EventEmitter {
     await this.persistence.saveModelConfiguration(configuration);
     const policyChanged = this.configuration.zenPolicy !== configuration.zenPolicy;
     const localChanged = JSON.stringify(this.configuration.local) !== JSON.stringify(configuration.local);
+    const previousRoutes = this.configuration.routes;
     this.configuration = configuration;
+    for (const active of this.active.values()) if (JSON.stringify(previousRoutes.find(route => route.model === active.model)) !== JSON.stringify(configuration.routes.find(route => route.model === active.model))) active.controller.abort();
     if (localChanged) { this.verified.delete(localChoice.id); this.localState = { models: [] }; for (const active of this.active.values()) if (isLocalModel(active.model)) active.controller.abort(); }
     if (policyChanged) for (const active of this.active.values()) if (active.model === zenChoice.id || active.model === cliChoice.id) active.controller.abort();
     this.emit('configuration'); return this.state();
@@ -190,14 +198,16 @@ export class ModelService extends EventEmitter {
     await this.configure({ ...this.configuration, zenPolicy: input.policy });
     this.zenCredentialError = undefined; this.verified.delete(zenChoice.id); this.emit('configuration'); return this.state();
   }
-  invoke(raw: unknown, signal?: AbortSignal) {
-    return this.track(() => this.prepare(raw, AbortSignal.any([this.lifetime.signal, ...(signal ? [signal] : [])])));
+  invoke(raw: unknown, signal?: AbortSignal, nativeWeb?: NativeWebAdmission) {
+    return this.track(() => this.prepare(raw, AbortSignal.any([this.lifetime.signal, ...(signal ? [signal] : [])]), nativeWeb));
   }
-  private async prepare(raw: unknown, signal: AbortSignal) {
+  private async prepare(raw: unknown, signal: AbortSignal, nativeWeb?: NativeWebAdmission) {
     if (this.storageFailed) throw new ModelError('storage_unavailable', 'Model attempt storage is unavailable. Restart Ada after checking local storage.');
     const input = parseModelRequest(raw);
     const { messages: canonicalMessages, tools } = input;
-    const fingerprint = createHash('sha256').update(JSON.stringify({ model: input.model, messages: canonicalMessages, tools: tools ?? [], ...(input.sessionId ? { sessionId: input.sessionId } : {}), ...(input.toolChoice ? { toolChoice: input.toolChoice } : {}), ...(input.generation ? { generation: input.generation } : {}) })).digest('hex');
+    const grant = nativeWeb ? validateNativeWebGrant(nativeWeb.grant) : undefined;
+    if (nativeWeb) { if (!isCodexModel(input.model) || input.sessionId !== grant?.taskId) throw new ModelError('invalid_request', 'Native public web requires an admitted owner task.'); await nativeWeb.authorize(); }
+    const fingerprint = createHash('sha256').update(JSON.stringify({ model: input.model, messages: canonicalMessages, tools: tools ?? [], ...(input.sessionId ? { sessionId: input.sessionId } : {}), ...(input.toolChoice ? { toolChoice: input.toolChoice } : {}), ...(input.generation ? { generation: input.generation } : {}), ...(grant ? { nativePublicWeb: grant } : {}) })).digest('hex');
     const previous = await this.persistence.modelAttempt(input.id);
     if (previous) return (await this.persistence.beginModelAttempt(previous, fingerprint)).attempt;
     const messages = await resolveRetainedImages(cacheableConversationMessages(canonicalMessages), this.persistence, this.directory, signal);
@@ -211,6 +221,7 @@ export class ModelService extends EventEmitter {
     const configuration = structuredClone(this.configuration);
     const route = configuration.routes.find(route => route.model === input.model);
     if (!route) throw new ModelError('model_disabled', 'Enable this model before using it.');
+    if (grant && route.nativeWeb !== true) throw new ModelError('route_changed', 'Native public web is disabled for this route.');
     const capabilities = { tools: Boolean(tools?.length), images: messages.some(message => Array.isArray(message.content) && message.content.some(part => part.type === 'image_url')) };
     if (usingLocal && (!configuration.local || capabilities.images && !configuration.local.images)) throw new ModelError('capability_unavailable', 'Configure an image-capable local model before sending images.');
     const evidence = usingZen || usingCli ? await this.zen.catalog.admit(configuration.zenPolicy, usingCli ? { tools: false, images: false } : capabilities) : undefined;
@@ -225,21 +236,33 @@ export class ModelService extends EventEmitter {
     attempt.progress = { phase: 'waiting', updatedAt: attempt.startedAt };
     const controller = new AbortController();
     const combined = AbortSignal.any([signal, controller.signal]);
-    const events = usingLocal ? this.local.chat(configuration.local!, { messages, tools, toolChoice: input.toolChoice, generation: input.generation }, combined) : usingCodex ? this.codex.adapter.chat({ model: codexModelName(input.model), effort: route.effort ?? 'medium', sessionId: input.sessionId, messages, tools, toolChoice: input.toolChoice }, combined) : usingCli ? this.cli.chat({ model: input.model, messages, tools }, key, combined) : usingZen ? this.zen.adapter.chat({ model: input.model, messages, tools, attemptId: input.id, sessionId: input.sessionId ?? input.id, generation }, key, combined) : this.adapter.chat({ model: input.model, messages, tools, provider, toolChoice: input.toolChoice, generation, sessionId: input.sessionId }, key, combined);
-    const done = this.run(attempt, events, combined, usingZen)
+    const authorizeNativeWeb = nativeWeb ? async () => { combined.throwIfAborted(); if (JSON.stringify(route) !== JSON.stringify(this.configuration.routes.find(current => current.model === input.model))) throw new ModelError('route_changed', 'The native web route changed.'); await nativeWeb.authorize(); combined.throwIfAborted(); } : undefined;
+    const events = usingLocal ? this.local.chat(configuration.local!, { messages, tools, toolChoice: input.toolChoice, generation: input.generation }, combined) : usingCodex ? this.codex.adapter.chat({ model: codexModelName(input.model), effort: route.effort ?? 'medium', sessionId: input.sessionId, messages, tools, toolChoice: input.toolChoice, nativePublicWeb: grant, authorizeNativeWeb }, combined) : usingCli ? this.cli.chat({ model: input.model, messages, tools }, key, combined) : usingZen ? this.zen.adapter.chat({ model: input.model, messages, tools, attemptId: input.id, sessionId: input.sessionId ?? input.id, generation }, key, combined) : this.adapter.chat({ model: input.model, messages, tools, provider, toolChoice: input.toolChoice, generation, sessionId: input.sessionId }, key, combined);
+    const done = this.run(attempt, events, combined, usingZen, authorizeNativeWeb)
       .catch(() => { this.storageFailed = true; })
       .finally(() => this.active.delete(attempt.id));
     this.active.set(attempt.id, { controller, done, model: input.model });
     return attempt;
   }
-  private async run(attempt: ModelAttempt, events: AsyncGenerator<ModelStreamEvent>, signal: AbortSignal, usingZen: boolean) {
+  private async run(attempt: ModelAttempt, events: AsyncGenerator<ModelStreamEvent>, signal: AbortSignal, usingZen: boolean, authorizeNativeWeb?: () => Promise<void>) {
     const progress = new AttemptProgress(attempt);
+    const save = async () => {
+      let stored = attempt;
+      if (authorizeNativeWeb) {
+        this.nativeResults.set(attempt.id, { attempt: structuredClone(attempt), authorize: authorizeNativeWeb });
+        stored = nativeAccountingOnly(attempt);
+        // Even a failed preflight must not store a second copy of generated private text.
+        stored = { ...stored, text: '', thinking: undefined, tools: undefined, continuation: undefined };
+      }
+      await this.persistence.saveModelAttempt(stored); this.emit('attempt', structuredClone(stored));
+    };
     try {
       signal.throwIfAborted();
       if (usingZen && attempt.route?.policy?.revision !== this.configuration.zenPolicy) throw new ModelError('data_policy', 'Zen data use changed before dispatch.');
       if (usingZen && (this.zenBlocked || this.configuration.zenCharge)) throw new ModelError('billing_review', 'Zen is paused after a charge on its free route.');
       if (JSON.stringify(attempt.route?.configuration) !== JSON.stringify(this.configuration.routes.find(route => route.model === attempt.model))) throw new ModelError('route_changed', 'The model route changed before dispatch.');
       for await (const event of events) {
+        if (event.kind === 'native-public-web') { if (!authorizeNativeWeb) throw new ModelError('codex_boundary', 'Native web observations arrived without admission.'); attempt.nativePublicWeb = event.evidence; }
         if (event.kind === 'identity') attempt.providerId = event.id;
         if (event.kind === 'text') attempt.text += event.text;
         if (event.kind === 'thinking') attempt.thinking = appendThinking(attempt.thinking, { text: event.text, kind: event.thinkingKind, ...(event.truncated ? { truncated: true } : {}) });
@@ -262,13 +285,14 @@ export class ModelService extends EventEmitter {
           }
         }
         if (event.kind === 'result') {
+          await authorizeNativeWeb?.();
           attempt.status = event.status; attempt.continuation = event.continuation; attempt.tools = event.tools;
           if (event.servedModel) attempt.servedModel = event.servedModel;
           attempt.finishReason = event.finishReason; attempt.nativeFinishReason = event.nativeFinishReason;
           attempt.accountingPending = supportsAccounting(attempt);
           if (event.status === 'complete' && attempt.text) this.verified.add(attempt.model);
         }
-        if (progress.observe(event)) { await this.persistence.saveModelAttempt(attempt); this.emit('attempt', structuredClone(attempt)); }
+        if (progress.observe(event)) await save();
       }
     } catch (error) {
       attempt.status = signal.aborted ? 'interrupted' : 'failed';
@@ -279,14 +303,24 @@ export class ModelService extends EventEmitter {
         attempt.failure!.toolFailure = error.toolFailure;
         if (error.rejectedContinuation) attempt.continuation = error.rejectedContinuation;
       }
+      if (error instanceof NativeWebReleaseError) {
+        attempt.nativeRelease = { released: false, ...(error.processAttemptId ? { processAttemptId: error.processAttemptId } : {}) };
+        if (attempt.nativePublicWeb) attempt.nativePublicWeb.release = { released: false, ...(error.processAttemptId ? { processAttemptId: error.processAttemptId } : {}) };
+        attempt.failure = { code: 'codex_release_uncertain', retryable: false };
+      }
     } finally {
       attempt.endedAt = new Date().toISOString();
       attempt.accountingPending = supportsAccounting(attempt);
-      await this.persistence.saveModelAttempt(attempt); this.emit('attempt', structuredClone(attempt));
+      await save();
       // Accounting runs separately so delayed provider reports do not hold up a task's next step.
     }
   }
-  attempt(id: string) { return this.persistence.modelAttempt(id); }
+  async attempt(id: string) {
+    const live = this.nativeResults.get(id);
+    if (live) { try { await live.authorize(); return structuredClone(live.attempt); } catch { /* Retain only accounting and binding after authority changes. */ } }
+    return this.persistence.modelAttempt(id);
+  }
+  releaseNativeResult(id: string) { this.nativeResults.delete(id); }
   embed(id: string, input: string[], signal: AbortSignal, expectedGeneration?: string) {
     return this.track(() => this.prepareEmbedding(id, input, AbortSignal.any([signal, this.lifetime.signal]), expectedGeneration));
   }
@@ -338,5 +372,6 @@ export class ModelService extends EventEmitter {
     await Promise.allSettled([...this.preparing]);
     await Promise.allSettled([...this.active.values()].map(task => task.done));
     await this.codex.adapter.close();
+    this.nativeResults.clear();
   }
 }

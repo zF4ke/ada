@@ -375,7 +375,9 @@ export async function startServer(dataDirectory: string, options: { suspended?: 
       } else if (request.method === 'POST' && url.pathname === '/v1/models/embedding/refresh') {
         answer(response, 200, await services.models.refreshEmbeddingMetadata());
       } else if (request.method === 'POST' && url.pathname === '/v1/models/configuration') {
-        answer(response, 200, await services.models.configure(await read()));
+        const expected = request.headers['x-ada-model-configuration-revision'];
+        if (expected !== undefined && typeof expected !== 'string') throw new ModelError('invalid_configuration', 'Invalid model settings revision.');
+        answer(response, 200, await services.models.configure(await read(), expected));
       } else if (request.method === 'POST' && url.pathname === '/v1/models/local/discover') {
         answer(response, 200, await services.models.discoverLocal(await read()));
         services.interpreter.kick();
@@ -532,7 +534,7 @@ export async function startServer(dataDirectory: string, options: { suspended?: 
         if (legacy) answer(response, legacy.status, legacy.body); else answer(response, 404, { error: 'not_found' });
       }
     } catch (error) {
-      if (error instanceof ModelError) { answer(response, 400, { error: error.code, message: error.message }); return; }
+      if (error instanceof ModelError) { answer(response, error.code === 'configuration_changed' ? 409 : 400, { error: error.code, message: error.message }); return; }
       const code = error instanceof CommandError ? error.code : error instanceof Error ? error.message : '';
       const status = code === 'conflict' || code === 'resource_conflict' ? 409 : error instanceof SyntaxError || code === 'invalid_input' ? 400 : 503;
       answer(response, status, { error: status === 503 ? 'storage_unavailable' : code || 'invalid_json' });

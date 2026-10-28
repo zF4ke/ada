@@ -7,8 +7,8 @@ export type ModelProgressReport = (phase: ProgressEvent['phase'], thinking?: { t
 const phaseOrder = { reasoning: 0, responding: 1, 'tool-proposal': 2 } as const;
 
 /** Bridge callback notifications into the same stream as the awaited terminal result. */
-export async function* progressStream<T>(run: (report: ModelProgressReport) => Promise<T>): AsyncGenerator<ModelStreamEvent, T> {
-  const pending: (ProgressEvent | ThinkingEvent)[] = [];
+export async function* progressStream<T>(run: (report: ModelProgressReport, observe: (event: Extract<ModelStreamEvent, { kind: 'native-public-web' }>) => void) => Promise<T>): AsyncGenerator<ModelStreamEvent, T> {
+  const pending: ModelStreamEvent[] = [];
   let wake: (() => void) | undefined, settled = false, result: T | undefined, failure: unknown, rejected = false;
   let lastPhase: ProgressEvent['phase'] | undefined;
   const completion = run((phase, thinking) => {
@@ -20,7 +20,7 @@ export async function* progressStream<T>(run: (report: ModelProgressReport) => P
       else pending.push({ kind: 'thinking', text: thinking.text.slice(0, visibleThinkingPolicy.maximumCharacters), thinkingKind: thinking.kind, ...(thinking.text.length > visibleThinkingPolicy.maximumCharacters ? { truncated: true } : {}) });
     }
     wake?.();
-  }).then(value => { result = value; }, error => { rejected = true; failure = error; }).finally(() => { settled = true; wake?.(); });
+  }, event => { if (!settled) { pending.push(event); wake?.(); } }).then(value => { result = value; }, error => { rejected = true; failure = error; }).finally(() => { settled = true; wake?.(); });
   try {
     while (!settled || pending.length) {
       if (pending.length) { yield pending.shift()!; continue; }

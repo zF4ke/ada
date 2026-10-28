@@ -13,22 +13,30 @@ import type { ModelStreamEvent } from '../models/stream.ts';
 import type { CodexProposalRequest } from './proposal.ts';
 import { assertCodexItemTypes } from './item-policy.ts';
 import { CodexObservedResult } from './tool-result.ts';
+import { NativeWebTurns } from './native-web-turns.ts';
 
 type Live = { key: string; threadId: string; turn: NativeCodexTurn; cleanup(): Promise<unknown>; inUse: boolean; messages: Set<string>; images: Set<string>; compactionSequence: number; sources: ReturnType<typeof conversationSources> };
 
 /** Native sessions are inference caches. Canonical Ada history remains the restart authority. */
 export class LiveCodexProposals {
   private readonly sessions = new Map<string, Live>();
+  private readonly web: NativeWebTurns;
   constructor(private readonly directory: string, private readonly launch = launchCodex,
-    private readonly observedCapacity: (capacity: number, model: string) => void = () => {}) {}
+    private readonly observedCapacity: (capacity: number, model: string) => void = () => {}) { this.web = new NativeWebTurns(directory, launch, observedCapacity); }
   async release(sessionId: string) {
+    await this.web.release(sessionId);
     const live = this.sessions.get(sessionId);
     if (!live) return;
     this.sessions.delete(sessionId);
     try { await live.turn.close(); } finally { await live.cleanup(); }
   }
-  async close() { await Promise.all([...this.sessions.keys()].map(id => this.release(id))); }
+  async close() {
+    const results = await Promise.allSettled([this.web.close(), ...[...this.sessions.keys()].map(id => this.release(id))]);
+    const failed = results.find(result => result.status === 'rejected'); if (failed?.status === 'rejected') throw failed.reason;
+  }
   async *chat(request: CodexProposalRequest, signal: AbortSignal): AsyncGenerator<ModelStreamEvent> {
+    if (request.nativePublicWeb) { if (this.sessions.has(request.sessionId!)) await this.release(request.sessionId!); yield* this.web.chat(request, signal); return; }
+    await this.web.release(request.sessionId!);
     signal.throwIfAborted();
     const id = request.sessionId!, model = request.model ?? requestedCodexModel, key = codexContinuityKey(request);
     let live = this.sessions.get(id);

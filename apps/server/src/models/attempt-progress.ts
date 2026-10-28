@@ -15,7 +15,7 @@ export class AttemptProgress {
     const phase = reported && phaseOrder[reported] >= phaseOrder[this.attempt.progress?.phase ?? 'waiting'] ? reported : undefined;
     const changed = phase !== undefined && this.attempt.progress?.phase !== phase;
     if (phase) this.attempt.progress = { phase, updatedAt: new Date(time).toISOString() };
-    const immediate = event.kind === 'identity' || event.kind === 'usage' || event.kind === 'result' || event.kind === 'thinking' && !this.publishedThinking;
+    const immediate = event.kind === 'identity' || event.kind === 'usage' || event.kind === 'result' || event.kind === 'native-public-web' || event.kind === 'thinking' && !this.publishedThinking;
     if (!immediate && !changed && time - this.publishedAt < attemptProgressPolicy.publishIntervalMs) return false;
     this.publishedAt = time;
     if (event.kind === 'thinking') this.publishedThinking = true;

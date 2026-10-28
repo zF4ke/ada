@@ -52,6 +52,7 @@ import { taskGuidanceMessage } from './task-guidance.ts';
 import { importExternalThread } from '../thread-history/import-tool.ts';
 import type { Consequence } from '../../../../packages/protocol/src/interpretation.ts';
 import { admittedPluginOperation, pluginOperationField } from './plugin-operation.ts';
+import { nativeWebPolicy, validateNativeWebGrant } from '../codex/native-web.ts';
 
 type Continuation = {
   reviewRoute?: ReviewRouteBinding;
@@ -74,7 +75,7 @@ type Continuation = {
   wakeAt?: string;
   providerFailure?: { code: string; message: string };
 };
-type Models = Pick<ModelService, 'invoke' | 'attempt' | 'cancel'> & Partial<Pick<ModelService, 'state' | 'contextWindow' | 'contextLimits' | 'settle' | 'releaseSession'>>;
+type Models = Pick<ModelService, 'invoke' | 'attempt' | 'cancel'> & Partial<Pick<ModelService, 'state' | 'contextWindow' | 'contextLimits' | 'settle' | 'releaseSession' | 'releaseNativeResult'>>;
 
 export function retryableModelResult(result: ModelAttempt) {
   if (result.status === 'complete') return !result.tools?.length;
@@ -262,6 +263,10 @@ export class WorkCoordinator extends EventEmitter {
           failure: { code: 'server_restarted', retryable: true } };
       }
       if (result && result.status !== 'running') {
+        if (result.failure?.code === 'codex_release_uncertain' || result.nativeRelease?.released === false) continue;
+        if ((attempt.request as { nativePublicWeb?: unknown } | null)?.nativePublicWeb && result.status === 'complete' && !result.continuation) {
+          result = { ...result, status: 'interrupted', error: 'Native work must be reconstructed from the canonical task journal after restart.', failure: { code: 'server_restarted', retryable: true } };
+        }
         const retry = retryableModelResult(result);
         await this.persistence.work('observe', {
           id: randomUUID(), attemptId: attempt.id, outcome: retry ? 'failed' : result.status === 'complete' ? 'succeeded' : 'failed', released: true, result,
@@ -553,7 +558,7 @@ export class WorkCoordinator extends EventEmitter {
     const measurementScope = { model: task.model, route: configuration?.routes.find(route => route.model === task.model),
       local: isLocalModel(task.model) ? configuration?.local : undefined, limits, messages };
     const messageRatio = this.contextMeasurements.ratio(task.id, measurementScope);
-    const fullRequest = { model: task.model, messages, tools, sessionId: task.id, toolChoice: 'required' as const };
+    const fullRequest = { model: task.model, messages, tools, sessionId: task.id, toolChoice: 'required' as const, nativePublicWeb: undefined as import('../../../../packages/protocol/src/models.ts').NativePublicWebGrant | undefined };
     let request: typeof fullRequest;
     try {
       const plan = state.contextHandoffRequested ? { compact: true as const } : planTaskContext(fullRequest, limits, {
@@ -583,7 +588,13 @@ export class WorkCoordinator extends EventEmitter {
       // Cancellation retained the old inference. Resuming starts a new logical call from committed context.
       await this.advance(claim, 'ready', { ...state, step: randomUUID(), blocked: false }); return;
     }
-    if (!attempt) attempt = (await this.persistence.work('admit', claim, { id: randomUUID(), effectKey: key, adapter: 'model', request, resources: [] }, randomUUID())).attempt;
+    if (!attempt) {
+      const operationId = randomUUID();
+      if (task.purpose === 'owner' && current && activation && isCodexModel(task.model) && configuration?.routes.find(route => route.model === task.model)?.nativeWeb === true) {
+        request = { ...request, nativePublicWeb: { version: 1, policy: nativeWebPolicy, taskId: task.id, taskRevision: claim.revision, generation: claim.generation, activationId: activation.id, operationId } };
+      }
+      attempt = (await this.persistence.work('admit', claim, { id: operationId, effectKey: key, adapter: 'model', request, resources: [], ...(request.nativePublicWeb ? { activationId: activation!.id } : {}) }, randomUUID())).attempt;
+    }
     const admittedRequest = attempt.request as typeof request;
     let result = attempt.result as ModelAttempt | null;
     while (attempt.outcome === 'pending' || attempt.outcome === 'failed' && attempt.retryAt && result && retryableModelResult(result)) {
@@ -620,9 +631,15 @@ export class WorkCoordinator extends EventEmitter {
       try {
         await this.persistence.work('markSent', claim, attempt.id); signal.throwIfAborted();
         await this.persistence.recall('delivered', { taskId: task.id }, admittedRequest.messages);
-        result = await waitForModelAttempt(this.models, await this.models.invoke({ ...admittedRequest, id: attempt.id }, signal), signal);
+        const nativeWeb = admittedRequest.nativePublicWeb ? { grant: validateNativeWebGrant(admittedRequest.nativePublicWeb), authorize: async () => {
+          signal.throwIfAborted();
+          if (!await this.persistence.work('claimValid', claim)) throw new ModelError('context_stale', 'The admitted native web task changed.');
+          await this.persistence.context('assert', task.id, admittedRequest.nativePublicWeb!.activationId); signal.throwIfAborted();
+        } } : undefined;
+        result = await waitForModelAttempt(this.models, await this.models.invoke({ ...admittedRequest, id: attempt.id }, signal, nativeWeb), signal);
       } catch (error) {
-        result = { id: attempt.id, model: task.model, startedAt: attempt.admittedAt, endedAt: new Date().toISOString(),
+        if (admittedRequest.nativePublicWeb) { await this.models.settle?.(attempt.id); result = await this.models.attempt(attempt.id) ?? null; }
+        result ??= { id: attempt.id, model: task.model, startedAt: attempt.admittedAt, endedAt: new Date().toISOString(),
           status: signal.aborted ? 'interrupted' : 'failed', text: '', usage: { inputTokens: null, outputTokens: null, cost: null, accounting: 'unknown' },
           error: persistenceDetail(error, 'Model dispatch failed.'),
           ...(!signal.aborted && error instanceof ModelError ? { failure: { code: error.code, retryable: error.retryable, ...(error.retryAfterMs === undefined ? {} : { retryAfterMs: error.retryAfterMs }) } } : {}) };
@@ -630,8 +647,17 @@ export class WorkCoordinator extends EventEmitter {
       const retry: boolean = !signal.aborted && retryableModelResult(result);
       const wait: number = retry ? modelRetryDelay(result.failure,
         semanticModelCorrection(result) ? 0 : this.retryDelay(attempt.number + (state.transportFailures ?? 0))) : 0;
-      attempt = await this.persistence.work('observe', { id: randomUUID(), attemptId: attempt.id, outcome: retry ? 'failed' : result.status === 'complete' ? 'succeeded' : signal.aborted ? 'cancelled' : 'failed',
-        result, released: true, ...(retry ? { retryAt: new Date(Date.now() + wait).toISOString() } : {}) });
+      const released: boolean = result.failure?.code !== 'codex_release_uncertain' && result.nativePublicWeb?.release?.released !== false;
+      attempt = await this.persistence.work('observe', { id: randomUUID(), attemptId: attempt.id, outcome: !released ? 'uncertain' : retry ? 'failed' : result.status === 'complete' ? 'succeeded' : signal.aborted ? 'cancelled' : 'failed',
+        result, released, ...(retry && released ? { retryAt: new Date(Date.now() + wait).toISOString() } : {}) });
+      this.models.releaseNativeResult?.(result.id);
+      if (!released) return;
+      result = attempt.result as ModelAttempt;
+      if (admittedRequest.nativePublicWeb && attempt.outcome === 'cancelled') {
+        await this.models.releaseSession?.(task.id);
+        if (await this.persistence.work('claimValid', claim)) await this.advance(claim, 'ready', { ...state, step: randomUUID() });
+        return;
+      }
       if (!retry) break;
     }
     if (result) this.contextMeasurements.record(task.id, measurementScope, { id: attempt.id, messages: admittedRequest.messages }, result);

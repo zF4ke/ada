@@ -2,6 +2,7 @@ import { readFile, stat, writeFile, unlink, mkdir } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
 
 const limit = 8 * 1024 * 1024;
 export class CodexCatalogError extends Error {
@@ -29,7 +30,7 @@ export function adaCodexCatalog(value: unknown, requestedModel?: string) {
     slugs.add(model.slug);
     // Codex registers apply_patch from model metadata independently of feature disables.
     // Upstream mode names can change. Ada replaces them before Codex reads this catalog.
-    return { ...structuredClone(model), tool_mode: 'direct', apply_patch_tool_type: null, experimental_supported_tools: [], node_repl_disabled: true, supports_search_tool: false };
+    return { ...structuredClone(model), slug: model.slug, tool_mode: 'direct', apply_patch_tool_type: null, experimental_supported_tools: [], node_repl_disabled: true, supports_search_tool: false };
   });
   if (requestedModel !== undefined && !slugs.has(requestedModel)) throw metadataError();
   return { models };
@@ -50,5 +51,13 @@ export async function prepareCodexCatalog(directory: string, requestedModel?: st
   await mkdir(directory, { recursive: true });
   const path = join(directory, `model-tools-${randomUUID()}.json`);
   await writeFile(path, JSON.stringify(catalog), { flag: 'wx', mode: 0o600 });
-  return { path, async cleanup() { await unlink(path).catch(error => { if (error.code !== 'ENOENT') throw error; }); } };
+  const digest = (entry: unknown) => createHash('sha256').update(JSON.stringify(entry)).digest('hex');
+  return { path, identity(model: string) { const entry = catalog.models.find(entry => entry.slug === model); if (!entry) throw metadataError(); return digest(entry); },
+    async current(model: string) {
+      const source = join(home, 'models_cache.json'), info = await stat(source);
+      if (!info.isFile() || info.size > limit) throw metadataError();
+      const bytes = await readFile(source); if (bytes.length > limit) throw metadataError();
+      return digest(adaCodexCatalog(JSON.parse(bytes.toString('utf8')), model).models.find(entry => entry.slug === model));
+    },
+    async cleanup() { await unlink(path).catch(error => { if (error.code !== 'ENOENT') throw error; }); } };
 }

@@ -40,11 +40,13 @@ export function validateConfiguration(raw: unknown): ModelConfiguration {
     if (isLocalModel(choice.id) && (route.providers.length !== 1 || route.providers[0] !== 'local')) throw new ModelError('invalid_configuration', 'Use the exact local server route.');
     if (isCodexModel(choice.id) && (route.providers.length !== 1 || route.providers[0] !== 'codex')) throw new ModelError('invalid_configuration', 'Use the exact Codex subscription route.');
     if (route.effort !== undefined && (!isCodexModel(choice.id) || !codexEffortsFor(choice.id).includes(route.effort as never))) throw new ModelError('invalid_configuration', 'This reasoning level is unavailable for the selected model.');
+    if (route.nativeWeb !== undefined && (!isCodexModel(choice.id) || typeof route.nativeWeb !== 'boolean')) throw new ModelError('invalid_configuration', 'Native public web reads require a Codex route.');
     if (route.reasoningEffort !== undefined && (router || isLocalModel(choice.id) || isCodexModel(choice.id) || choice.id === cliChoice.id || !modelReasoningEfforts.includes(route.reasoningEffort as ModelReasoningEffort))) throw new ModelError('invalid_configuration', 'Choose a supported cloud reasoning effort for an explicit provider route.');
     return { model: choice.id, providers: strings(route.providers), charging: isLocalModel(choice.id) ? 'local' as const : isCodexModel(choice.id) ? 'subscription' as const : choice.free ? 'free' as const : 'paid' as const,
       ...(router ? { routing: 'free-models' as const } : {}),
       ...(providerSelection ? { providerSelection, providers: providerSelection === 'automatic' ? [] : strings(route.providers) } : {}),
       ...(route.effort ? { effort: route.effort as import('../../../../packages/protocol/src/models.ts').CodexEffort } : {}),
+      ...(route.nativeWeb !== undefined ? { nativeWeb: route.nativeWeb as boolean } : {}),
       ...(route.reasoningEffort ? { reasoningEffort: route.reasoningEffort as ModelReasoningEffort } : {}) };
   });
   const local = value.local === undefined ? undefined : validateLocalConfiguration(value.local);

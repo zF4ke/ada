@@ -7,6 +7,7 @@ import { processEnvironment } from './process.ts';
 
 /** Interactive stdio under the same Windows job ownership as task processes. */
 export class OwnedStdio extends EventEmitter {
+  readonly attemptId = randomUUID();
   readonly stdout = new PassThrough();
   readonly stderr = new PassThrough();
   readonly stdin: Writable;
@@ -25,7 +26,7 @@ export class OwnedStdio extends EventEmitter {
       },
       final: callback => { this.child.stdin.end(callback); },
     });
-    const attempt = randomUUID();
+    const attempt = this.attemptId;
     this.child.stdin.write(JSON.stringify({ attempt, job: `Local\\Ada.Work.${attempt}`, executable: launch.executable, arguments: launch.arguments,
       cwd: launch.cwd, environment: Object.fromEntries(Object.entries(launch.env ?? processEnvironment()).filter((entry): entry is [string, string] => typeof entry[1] === 'string')), duplex: true }) + '\nresume\n');
     this.child.stdout.setEncoding('utf8'); this.child.stderr.resume();

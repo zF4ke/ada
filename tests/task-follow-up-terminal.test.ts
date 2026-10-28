@@ -7,18 +7,18 @@ import {join} from 'node:path';
 import {ConversationStore} from '../apps/server/src/store.ts';
 import {openDatabase} from '../apps/server/src/security/database.ts';
 import {parseModelRequest} from '../apps/server/src/models/request.ts';
-import {conversationTasks} from '../apps/server/src/work/follow-up.ts';
+import {conversationTasks,projectInheritedContext} from '../apps/server/src/work/follow-up.ts';
 import {readContextJson,storeContextJson} from '../apps/server/src/context-storage.ts';
 
 async function fixture(){
  const directory=await mkdtemp(join(tmpdir(),'Ada terminal follow-up ')),path=join(directory,'ada.sqlite'),store=new ConversationStore(path);
  return{store,path,async close(){store.close();await rm(directory,{recursive:true,force:true,maxRetries:10});}};
 }
-function source(store:ConversationStore,status:'failed'|'stopped'|'completed'){
+function source(store:ConversationStore,status:'failed'|'stopped'|'completed',receiptText='Existing receipt only.'){
  const taskId=randomUUID();store.work.apply({kind:'start',commandId:randomUUID(),taskId,goal:'Inspect an earlier result.',model:'fixture'});
  const claim=store.work.claim()!;
  const receipt=store.work.admit(claim,{id:randomUUID(),effectKey:randomUUID(),adapter:'fixture-read',request:{},resources:[]},randomUUID()).attempt;
- store.work.observe({id:randomUUID(),attemptId:receipt.id,outcome:'succeeded',released:true,result:{verified:'Existing receipt only.'}});
+ store.work.observe({id:randomUUID(),attemptId:receipt.id,outcome:'succeeded',released:true,result:{verified:receiptText}});
  store.work.advance(claim,status==='stopped'?'waiting':status,{version:1,stage:'tools',step:randomUUID(),messages:[{role:'assistant',content:null,tool_calls:[{id:'never-executed',type:'function',function:{name:'write_file',arguments:'{"path":"pending.txt","text":"Never replay this proposal."}'}}]}],result:{summary:'Retained partial finding.'}},null);
  if(status==='stopped'){const task=store.work.task(taskId)!;store.work.apply({kind:'stop',commandId:randomUUID(),taskId,revision:task.revision});}
  return{task:store.work.task(taskId)!,receipt};
@@ -101,5 +101,24 @@ test('legacy inherited grants remain readable only while their source revision i
   assert.equal(f.store.work.history(next.id,{taskId:original.task.id}).kind,'index');
   f.store.work.apply({kind:'pause',commandId:randomUUID(),taskId:original.task.id,revision:original.task.revision});
   assert.throws(()=>f.store.work.history(next.id,{taskId:original.task.id}),/inherited source/);
+ }finally{await f.close();}
+});
+
+for(const status of ['failed','stopped'] as const)test(`large ${status} Unicode context projects without losing qualifications or bounded historical recovery`,async()=>{
+ const f=await fixture();try{
+  const receiptText='Existing receipt only.'+'β🧭'.repeat(7000),original=source(f.store,status,receiptText);
+  const long='ação 🧭 日本語 '.repeat(12_000),db=openDatabase(f.path);try{db.prepare("UPDATE task SET continuation=json_set(continuation,'$.result.summary',?) WHERE task_id=?").run(long,original.task.id);}finally{db.close();}
+  const next=followUp(f.store,original.task.id),state=next.continuation as {messages:[]};
+  const canonical=f.store.work.resolveTaskContext(next.id,state.messages)[0]!,before=JSON.stringify(canonical);
+  const projected=projectInheritedContext(canonical,1800),view=JSON.parse(String(projected.content));
+  assert.ok(Buffer.byteLength(String(projected.content))<=1800);assert.equal(view.priorActionsAlreadyExecuted,false);
+  assert.equal(view.previousTaskContext.sourceStatus,status);assert.equal(view.previousTaskContext.partial,true);assert.ok(view.previousTaskContext.qualifications.length);
+  assert.deepEqual(view.previousTaskContext.messages,[]);assert.deepEqual(view.retrieval,{tool:'read_task_history',taskId:original.task.id});
+  assert.ok(!/[\uD800-\uDBFF]$/.test(view.previousTaskContext.result.summary));assert.equal(JSON.stringify(canonical),before);assert.equal(JSON.stringify(f.store.work.resolveTaskContext(next.id,state.messages)[0]),before);
+  const page=f.store.work.history(next.id,{taskId:original.task.id,operationId:original.receipt.operationId});assert.equal(page.kind,'evidence');if(page.kind==='evidence'){
+   assert.notEqual(page.nextOffset,null);let content=page.content,offset=page.nextOffset;
+   while(offset!==null){const part=f.store.work.history(next.id,{taskId:original.task.id,operationId:original.receipt.operationId,offset,hash:page.hash});assert.equal(part.kind,'evidence');if(part.kind!=='evidence')throw Error('Missing historical evidence page.');assert.ok(!/^[\uDC00-\uDFFF]/.test(part.content));content+=part.content;offset=part.nextOffset;}
+   assert.equal(JSON.parse(content).result.verified,receiptText);
+  }
  }finally{await f.close();}
 });
