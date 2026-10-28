@@ -7,9 +7,11 @@ import { WebSearchSettings } from './web-search-settings.tsx';
 import { MediaSettings } from './media-settings.tsx';
 import { Dialog } from './design-system/dialog.tsx';
 import { ConnectionStatus } from './connection-status.tsx';
+import type { ModelConfigurationMutation } from './model-configuration-mutations.ts';
 
-export function ModelConnections({ state, busy, setState, action }: { state: ModelState; busy: boolean; setState(state: ModelState): void; action(work: () => Promise<void>): Promise<void> }) {
+export function ModelConnections({ state, busy, setState, action, save }: { state: ModelState; busy: boolean; setState(state: ModelState): void; action(work: () => Promise<void>): Promise<void>; save(change: ModelConfigurationMutation): Promise<void> }) {
   const [acceptedPolicy, setAcceptedPolicy] = useState('');
+  const [savingPolicy, setSavingPolicy] = useState(false), [policyError, setPolicyError] = useState('');
   const [details, setDetails] = useState<'data-use' | 'environment'>();
   const accepted = Boolean(state.zenPolicy && (acceptedPolicy === state.zenPolicy.revision || state.configuration.zenPolicy === state.zenPolicy.revision));
   const connections = state.connections;
@@ -22,11 +24,16 @@ export function ModelConnections({ state, busy, setState, action }: { state: Mod
     <section className="provider-connection" aria-label="OpenCode connection">
       <div className="provider-heading"><BrandIcon brand="opencode" compact /><h4>OpenCode</h4><ConnectionStatus connected={Boolean(connections?.zen)} /></div>
       <ProviderKeyForm provider="Zen" configured={Boolean(connections?.zen)} busy={busy} allowed={accepted} action={action} save={async key => setState(await window.ada.connectZen(key, state.zenPolicy!.revision))}>
-        <label className="data-use"><input type="checkbox" role="switch" className="ui-switch" checked={accepted} disabled={busy || !state.zenPolicy} onChange={event => {
+        <label className="data-use"><input type="checkbox" role="switch" className="ui-switch" checked={accepted} disabled={savingPolicy || !state.zenPolicy} aria-busy={savingPolicy} onChange={event => {
           const revision = event.target.checked ? state.zenPolicy!.revision : '';
-          if (connections?.zen) void action(async () => { setState(await window.ada.configureModels({ ...state.configuration, zenPolicy: revision || undefined })); setAcceptedPolicy(''); });
+          if (connections?.zen) {
+            setSavingPolicy(true); setPolicyError('');
+            void save(configuration => ({ ...configuration, zenPolicy: revision || undefined })).then(() => setAcceptedPolicy(''))
+              .catch(() => setPolicyError('Could not save data use consent. Try again.')).finally(() => setSavingPolicy(false));
+          }
           else setAcceptedPolicy(revision);
         }} />Allow Meta to train on prompts and replies</label>
+        {policyError && <InlineNotice tone="danger">{policyError}</InlineNotice>}
         <TextButton onClick={() => setDetails('data-use')}>Data use details</TextButton>
       </ProviderKeyForm>
       {state.configuration.zenCharge && <InlineNotice tone="danger">Zen reported a ${state.configuration.zenCharge.cost} charge. Requests are paused.<button className="text-button" disabled={busy} onClick={() => void action(async () => setState(await window.ada.reviewZenCharge()))}>Resume after billing review</button></InlineNotice>}

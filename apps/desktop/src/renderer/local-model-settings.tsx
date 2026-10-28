@@ -5,9 +5,12 @@ import { loadedLocalContext, localModelRuntimeSettings } from '../../../../packa
 import { Icon, InlineNotice } from './design-system/components.tsx';
 import { LocalModelSuggestions } from './local-model-suggestions.tsx';
 import { LocalModelOptions } from './local-model-options.tsx';
+import type { ModelConfigurationMutation } from './model-configuration-mutations.ts';
 
 export function LocalModelSettings({ state, busy, save, refresh, visible, testing, test, result }: { state: ModelState; busy: boolean; visible: boolean; testing: boolean; test(): void; result?: ReactNode;
-  save(configuration: ModelState['configuration']): void; refresh(baseUrl: string): Promise<LocalModelDiscovery> }) {
+  save(change: ModelConfigurationMutation): Promise<void>; refresh(baseUrl: string): Promise<LocalModelDiscovery> }) {
+  const [saving, setSaving] = useState(false), [saveError, setSaveError] = useState('');
+  const pending = busy || saving;
   const [draft, setDraft] = useState<LocalModelConfiguration>(state.configuration.local ?? localModelDefaults());
   const draftProfiles = useRef(state.configuration.localModels ?? []);
   const imageOverrides = useRef(new Set([...(state.configuration.localModels ?? []), ...(state.configuration.local ? [state.configuration.local] : [])].map(localModelSettingsKey)));
@@ -49,19 +52,24 @@ export function LocalModelSettings({ state, busy, save, refresh, visible, testin
   }
   return <section className="local-model-settings" aria-label="Local model connection">
     <div className="model-section-heading"><h3>Local models</h3><button className="text-button" disabled={busy || searching || !draft.baseUrl.trim()} aria-busy={searching} onClick={() => void findModels()}><Icon name="refresh" />{searching ? 'Finding models...' : 'Find models'}</button></div>
-    <form className="local-model-form" onSubmit={event => { event.preventDefault(); save({ ...state.configuration, local: effectiveDraft,
-      localModels: saveLocalModelSettings(state.configuration.localModels ?? [], effectiveDraft), selected: localChoice.id,
-      routes: [...state.configuration.routes.filter(route => route.model !== localChoice.id), { model: localChoice.id, providers: ['local'], charging: 'local' }] }); }}>
-      <label>Server URL<input value={draft.baseUrl} disabled={busy} onChange={event => changeConnection(event.target.value, draft.model)} spellCheck={false} /></label>
-      <label>Model ID<input value={draft.model} disabled={busy} onChange={event => changeConnection(draft.baseUrl, event.target.value)} spellCheck={false} autoComplete="off" /></label>
-      {currentDiscovery?.models.length ? <LocalModelSuggestions discovery={currentDiscovery} busy={busy} select={model => changeConnection(draft.baseUrl, model)} /> : currentDiscovery?.error ? <InlineNotice tone="danger">{currentDiscovery.error}</InlineNotice> : currentDiscovery?.checked && <p className="setting-detail">This server reported no models.</p>}
+    <form className="local-model-form" onSubmit={event => {
+      event.preventDefault(); if (pending) return; setSaving(true); setSaveError('');
+      void save(configuration => ({ ...configuration, local: effectiveDraft,
+        localModels: saveLocalModelSettings(configuration.localModels ?? [], effectiveDraft), selected: localChoice.id,
+        routes: [...configuration.routes.filter(route => route.model !== localChoice.id), { ...configuration.routes.find(route => route.model === localChoice.id), model: localChoice.id, providers: ['local'], charging: 'local' }] }))
+        .catch(() => setSaveError('Could not save this model. Your changes are still here.')).finally(() => setSaving(false));
+    }}>
+      <label>Server URL<input value={draft.baseUrl} disabled={pending} onChange={event => changeConnection(event.target.value, draft.model)} spellCheck={false} /></label>
+      <label>Model ID<input value={draft.model} disabled={pending} onChange={event => changeConnection(draft.baseUrl, event.target.value)} spellCheck={false} autoComplete="off" /></label>
+      {currentDiscovery?.models.length ? <LocalModelSuggestions discovery={currentDiscovery} busy={pending} select={model => changeConnection(draft.baseUrl, model)} /> : currentDiscovery?.error ? <InlineNotice tone="danger">{currentDiscovery.error}</InlineNotice> : currentDiscovery?.checked && <p className="setting-detail">This server reported no models.</p>}
       {info?.tools === false && <InlineNotice tone="warning">This model does not advertise tool support. Load a model with tool support to use Ada's tools.</InlineNotice>}
-      <LocalModelOptions configuration={effectiveDraft} loadedContext={loadedContext !== undefined} busy={busy} change={update => {
+      <LocalModelOptions configuration={effectiveDraft} loadedContext={loadedContext !== undefined} busy={pending} change={update => {
         if ('images' in update) imageOverrides.current.add(localModelSettingsKey(draft));
         setDraft({ ...draft, ...update });
       }} />
-      <div className="local-model-actions">{(!active || changed) && <button className="text-button" type="submit" disabled={busy || !draft.model.trim()}><Icon name="model" />{active ? 'Save changes' : 'Use model'}</button>}
-        <button className="text-button" type="button" disabled={busy || testing || !active || changed} title={!active || changed ? 'Save this model before testing.' : undefined} onClick={test}><Icon name="play" />{testing ? 'Testing model...' : 'Test model'}</button></div>
+      <div className="local-model-actions">{(!active || changed) && <button className="text-button" type="submit" disabled={pending || !draft.model.trim()} aria-busy={saving}><Icon name="model" />{active ? 'Save changes' : 'Use model'}</button>}
+        <button className="text-button" type="button" disabled={pending || testing || !active || changed} title={!active || changed ? 'Save this model before testing.' : undefined} onClick={test}><Icon name="play" />{testing ? 'Testing model...' : 'Test model'}</button></div>
+      {saveError && <InlineNotice tone="danger">{saveError}</InlineNotice>}
     </form>
     {result}
   </section>;

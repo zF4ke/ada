@@ -163,7 +163,9 @@ const bridge: DesktopBridge = {
   accountingHistory: (id, before) => ipcRenderer.invoke('ada:accounting-history', id, before),
   models: refresh => ipcRenderer.invoke('ada:models', refresh),
   refreshEmbeddingMetadata: () => ipcRenderer.invoke('ada:embedding-metadata'),
-  configureModels: configuration => ipcRenderer.invoke('ada:model-configure', configuration),
+  configureModels: async (configuration, expectedRevision) => {
+    return invokeRequest<import('../../../packages/protocol/src/models.ts').ModelState | { configurationConflict: true }>('ada:model-configure', configuration, expectedRevision);
+  },
   localModels: baseUrl => ipcRenderer.invoke('ada:local-models', baseUrl),
   connectOpenRouter: key => ipcRenderer.invoke('ada:model-key', key),
   connectZen: (key, policy) => ipcRenderer.invoke('ada:zen-key', { key, policy }),

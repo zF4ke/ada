@@ -505,11 +505,12 @@ export class ConversationClient extends EventEmitter {
     if (!response.ok) throw new Error(result.message ?? 'Could not finish deletion.');
     return result;
   }
-  async modelRequest<T>(path: string, payload?: unknown, post = false): Promise<T> {
-    const response = await this.request(`/v1/models${path}`, { ...(post ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload ?? {}) } : {}),
+  async modelRequest<T>(path: string, payload?: unknown, post = false, expectedConfigurationRevision?: string): Promise<T> {
+    const response = await this.request(`/v1/models${path}`, { ...(post ? { method: 'POST', headers: { 'Content-Type': 'application/json', ...(expectedConfigurationRevision ? { 'X-Ada-Model-Configuration-Revision': expectedConfigurationRevision } : {}) }, body: JSON.stringify(payload ?? {}) } : {}),
       signal: AbortSignal.any([this.lifetime.signal, AbortSignal.timeout(45_000)]) });
-    const value = await response.json() as { message?: string };
+    const value = await response.json() as { message?: string; error?: string };
     if (response.status === 404) throw new Error("Ada's background server is still running an older version.");
+    if (response.status === 409 && value.error === 'configuration_changed') throw Object.assign(new Error(value.message ?? 'Model settings changed. Try again.'), { code: 'configuration_changed' });
     if (!response.ok) throw new Error(value.message ?? 'Model settings are unavailable.');
     return value as T;
   }

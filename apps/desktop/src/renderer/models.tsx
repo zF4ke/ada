@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { motion, useReducedMotion } from 'motion/react';
-import { allModelChoices as modelChoices, cliChoice, localChoice, isLocalModel, type ModelAttempt, type ModelState } from '../../../../packages/protocol/src/models.ts';
+import { allModelChoices as modelChoices, cliChoice, localChoice, isCodexModel, isLocalModel, type ModelAttempt, type ModelState } from '../../../../packages/protocol/src/models.ts';
 import { ViewTitle, Icon, InlineNotice } from './design-system/components.tsx';
 import { ModelBrandIcon } from './design-system/brand-icon.tsx';
 import { EmbeddingSettings } from './embedding-settings.tsx';
@@ -26,6 +26,8 @@ import { ModelTestResult } from './model-test-result.tsx';
 import { ModelReasoning } from './model-reasoning.tsx';
 import { RecentThreadSettings } from './recent-thread-settings.tsx';
 import { AddOpenRouterModel } from './openrouter-models.tsx';
+import { ModelWebSearch } from './model-web-search.tsx';
+import { mutateModelConfiguration, updateModelRoute, type ModelConfigurationMutation } from './model-configuration-mutations.ts';
 
 export function ModelPicker({ connected, onOpenChange, trailing, closeRevision = 0, shortcut, autoHide = true, openExpanded = false, settingsSelected = false, onSettingsRequested, onSettingsClose }: { settingsSelected?: boolean; onSettingsRequested?(): void; onSettingsClose?(): void; closeRevision?: number; connected: boolean; onOpenChange(open: boolean): void; trailing?: ReactNode; shortcut?: string; autoHide?: boolean; openExpanded?: boolean }) {
   const [view, setView] = useState<ModelPanelView>('models');
@@ -48,6 +50,7 @@ export function ModelPicker({ connected, onOpenChange, trailing, closeRevision =
   const tabAnimation = (tab: ModelPanelView) => ({ opacity: view === tab ? 1 : 0 });
   const openRef = useRef(false);
   const selected = state?.configuration.selected ?? modelChoices[0].id;
+  const selectedRoute = state?.configuration.routes.find(route => route.model === selected);
   const isLocal = isLocalModel(selected);
   const selectedName = isLocal ? state?.configuration.local?.model ?? 'Local model' : modelChoices.find(model => model.id === selected)?.name ?? state?.catalog.find(model => model.id === selected)?.name ?? selected;
   async function action(work: () => Promise<void>) {
@@ -55,6 +58,10 @@ export function ModelPicker({ connected, onOpenChange, trailing, closeRevision =
     setBusy(true); setError('');
     try { await work(); } catch (failure) { setError(failure instanceof Error ? failure.message.split('Error: ').at(-1)! : 'Model settings are unavailable.'); }
     finally { setBusy(false); }
+  }
+  async function updateConfiguration(change: ModelConfigurationMutation) {
+    modelReadRevision.current++;
+    setState(await mutateModelConfiguration(change));
   }
   useEffect(() => {
     if (!connected) return;
@@ -123,9 +130,11 @@ export function ModelPicker({ connected, onOpenChange, trailing, closeRevision =
     if (isLocalModel(id) && !state.configuration.local) { setLocalSetup(true); setCategory('models'); changeView('settings'); onSettingsRequested?.(); return; }
     setLocalSetup(false);
     await action(async () => {
-      const result = await selectModelRoute(state, id, () => window.ada.models(true), configuration => window.ada.configureModels(configuration));
-      setState(result.state);
-      if (result.error) setError(result.error);
+      await updateConfiguration(async (configuration, latest) => {
+        const result = await selectModelRoute({ ...latest, configuration }, id, () => window.ada.models(true), next => Promise.resolve({ ...latest, configuration: next }));
+        if (result.error) throw new Error(result.error);
+        return result.state.configuration;
+      });
     });
   }
   return <>
@@ -136,13 +145,11 @@ export function ModelPicker({ connected, onOpenChange, trailing, closeRevision =
       {onSettingsRequested ? <div className="model-panel-navigation view-heading"><ViewTitle id="model-panel-title" icon={settingsSelected ? 'settings' : 'model'}>{settingsSelected ? 'Settings' : 'Models'}</ViewTitle><button hidden={settingsSelected} className="text-button model-refresh" aria-label="Refresh model information" disabled={busy} onClick={() => void action(async () => setState(await window.ada.models(true)))}><Icon name="refresh" /></button></div> : <ModelPanelTabs view={view} change={changeView} busy={busy} refresh={() => void action(async () => setState(await window.ada.models(true)))} />}
       <div className="model-panel-scroll" ref={scroll}><div className="model-panel-content">
       <motion.div initial={false} animate={tabAnimation('models')} transition={tabTransition} role={onSettingsRequested ? 'region' : 'tabpanel'} id="model-panel-models" aria-labelledby={onSettingsRequested ? 'model-panel-title' : 'model-tab-models'} hidden={view !== 'models'}>
-      {state && <ModelReasoning key={selected} state={state} busy={busy} save={configuration => void action(async () => setState(await window.ada.configureModels(configuration)))} />}
+      {state && <ModelReasoning key={selected} state={state} busy={busy} save={updateConfiguration} />}
+      {state?.nativeWebSupported === true && isCodexModel(selected) && selectedRoute && <ModelWebSearch key={selected} checked={selectedRoute.nativeWeb === true} busy={busy}
+        save={value => updateConfiguration(configuration => updateModelRoute(configuration, selected, route => ({ ...route, nativeWeb: value })))} />}
       {state && <AddOpenRouterModel state={state} busy={busy} refresh={() => action(async () => setState(await window.ada.models(true)))} add={async (id, free) => {
-        modelReadRevision.current++; setBusy(true);
-        const configuration = state.configuration;
-        const routes = configuration.routes.some(route => route.model === id) ? configuration.routes : [...configuration.routes, { model: id, providers: [], charging: free ? 'free' as const : 'paid' as const, providerSelection: 'automatic' as const }];
-        try { setState(await window.ada.configureModels({ ...configuration, selected: id, routes })); }
-        finally { setBusy(false); }
+        await updateConfiguration(configuration => ({ ...configuration, selected: id, routes: configuration.routes.some(route => route.model === id) ? configuration.routes : [...configuration.routes, { model: id, providers: [], charging: free ? 'free' as const : 'paid' as const, providerSelection: 'automatic' as const }] }));
       }} />}
       <ModelList state={state} busy={busy} select={id => void select(id)} />
       {selected === 'openrouter/free' && <p className="model-router-detail setting-detail">OpenRouter chooses an available free model. Tool support and zero pricing are checked.</p>}
@@ -155,18 +162,18 @@ export function ModelPicker({ connected, onOpenChange, trailing, closeRevision =
       <SettingsCategories category={category} change={setCategory} />
       <div className="settings-content">
       <div role="tabpanel" id="settings-connectors" aria-labelledby="settings-tab-connectors" hidden={category !== 'connectors'}>
-      {state && <ModelConnections state={state} busy={busy} setState={setState} action={action} />}
+      {state && <ModelConnections state={state} busy={busy} setState={setState} action={action} save={updateConfiguration} />}
       </div>
       <div role="tabpanel" id="settings-plugins" aria-labelledby="settings-tab-plugins" hidden={category !== 'plugins'}><PluginLibrary visible={open && view === 'settings' && category === 'plugins'} /></div>
       <div role="tabpanel" id="settings-models" aria-labelledby="settings-tab-models" hidden={category !== 'models'}>
       {state && <LocalModelSettings key={JSON.stringify([state.configuration.local, state.configuration.localModels])} state={state} busy={busy} visible={open && view === 'settings' && category === 'models'} refresh={baseUrl => window.ada.localModels(baseUrl)}
         result={<ModelTestResult attempt={attempt?.model === localChoice.id ? attempt : undefined} />}
         testing={attempt?.status === 'running'} test={() => void action(async () => setAttempt(await window.ada.testModel(localChoice.id)))}
-        save={configuration => void action(async () => { setState(await window.ada.configureModels(configuration)); setLocalSetup(false); })} />}
+        save={async change => { await updateConfiguration(change); setLocalSetup(false); }} />}
       </div>
       <div role="tabpanel" id="settings-memory" aria-labelledby="settings-tab-memory" hidden={category !== 'memory'}>
       {state && <EmbeddingSettings visible={open && view === 'settings' && category === 'memory'} configuration={state.configuration} metadata={state.embeddingMetadata} busy={busy}
-        onChange={embedding => action(async () => setState(await window.ada.configureModels({ ...state.configuration, embedding })))} />}
+        onChange={embedding => updateConfiguration(configuration => ({ ...configuration, embedding }))} />}
       <DataSecuritySettings />
       <RecentThreadSettings />
       </div>

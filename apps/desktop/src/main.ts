@@ -207,7 +207,11 @@ async function main() {
   ipcMain.handle('ada:accounting-history', (event, id: string, before?: number) => { guard(event); return conversation.modelRequest(`/accounting?${new URLSearchParams({ id, ...(before !== undefined ? { before: String(before) } : {}) })}`); });
   ipcMain.handle('ada:models', (event, refresh: boolean) => { guard(event); return conversation.modelRequest(refresh ? '/refresh' : '', undefined, Boolean(refresh)); });
   ipcMain.handle('ada:embedding-metadata', event => { guard(event); return conversation.modelRequest('/embedding/refresh', undefined, true); });
-  ipcMain.handle('ada:model-configure', (event, configuration: unknown) => { guard(event); return conversation.modelRequest('/configuration', configuration, true); });
+  ipcMain.handle('ada:model-configure', async (event, configuration: unknown, expectedRevision?: string) => {
+    guard(event);
+    try { return await conversation.modelRequest('/configuration', configuration, true, expectedRevision); }
+    catch (error) { if (error instanceof Error && 'code' in error && error.code === 'configuration_changed') return { configurationConflict: true }; throw error; }
+  });
   ipcMain.handle('ada:local-models', (event, baseUrl: string) => { guard(event); return conversation.modelRequest('/local/discover', { baseUrl }, true); });
   ipcMain.handle('ada:model-key', (event, key: unknown) => { guard(event); return conversation.modelRequest('/key', key, true); });
   ipcMain.handle('ada:zen-key', (event, input: unknown) => { guard(event); return conversation.modelRequest('/zen/key', input, true); });

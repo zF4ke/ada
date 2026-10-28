@@ -185,7 +185,7 @@ export type DesktopBridge = {
   models(refresh?: boolean): Promise<ModelState>;
   refreshEmbeddingMetadata(): Promise<import('./models.ts').ModelMetadata>;
   localModels(baseUrl: string): Promise<LocalModelDiscovery>;
-  configureModels(configuration: ModelConfiguration): Promise<ModelState>;
+  configureModels(configuration: ModelConfiguration, expectedRevision?: string): Promise<ModelState | { configurationConflict: true }>;
   connectOpenRouter(key: string): Promise<ModelState>;
   connectZen(key: string, policy: string): Promise<ModelState>;
   webSearch(key?: string): Promise<import('./web-search.ts').WebSearchState>;
