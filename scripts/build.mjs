@@ -104,7 +104,7 @@ await copyFile('apps/desktop/src/renderer/index.html', 'dist/desktop/renderer/in
 await copyFile('apps/desktop/src/renderer/data-security-progress.html', 'dist/desktop/renderer/data-security-progress.html');
 await copyFile('apps/desktop/src/renderer/startup-progress.html', 'dist/desktop/renderer/startup-progress.html');
 await mkdir('dist/desktop/assets', { recursive: true });
-for (const name of ['ada.png', 'ada.ico', 'tray.png']) await copyFile(`apps/desktop/assets/${name}`, `dist/desktop/assets/${name}`);
+for (const name of ['ada.png', 'ada.ico', 'ada.svg', 'tray.png']) await copyFile(`apps/desktop/assets/${name}`, `dist/desktop/assets/${name}`);
 const tests = await readdir('tests').catch(() => []);
 if (tests.length) {
   await mkdir('dist/tests', { recursive: true });

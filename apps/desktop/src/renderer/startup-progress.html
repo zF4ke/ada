@@ -1,8 +1,21 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'"><title>Opening Ada</title><link rel="stylesheet" href="renderer.css"><style>
-body { margin: 0; background: var(--surface-opaque); color: var(--text-body); font: var(--text-body-size)/1.6 var(--font-ui); }
-main { padding: var(--space-6); display: grid; gap: var(--space-3); }
-h1 { margin: 0; font-size: var(--text-body-size); font-weight: 600; color: var(--text-primary); }
-p { margin: 0; overflow-wrap: anywhere; }
-#elapsed { font-size: var(--text-status-size); color: var(--text-muted); }
-</style></head><body><main><h1>Opening Ada</h1><p id="phase" role="status">Checking data folder permissions</p><p id="elapsed">Starting</p></main></body></html>
+<html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self'"><title>Opening Ada</title><link rel="stylesheet" href="renderer.css"><style>
+html, body { height: 100%; }
+body { margin: 0; background: var(--surface-opaque); color: var(--text-body); font: var(--text-body-size)/1.5 var(--font-ui); user-select: none; -webkit-app-region: drag; overflow: hidden; }
+main { height: 100%; box-sizing: border-box; display: grid; place-content: center; justify-items: center; gap: var(--space-4); padding: var(--space-6); text-align: center; }
+.mark { width: 64px; height: 64px; animation: breathe 2.4s ease-in-out infinite; }
+h1 { margin: 0; font-size: 20px; line-height: 28px; font-weight: 600; color: var(--text-primary); letter-spacing: .01em; }
+#phase { margin: 0; min-height: 21px; max-width: 280px; color: var(--text-muted); font-size: var(--text-status-size); overflow-wrap: anywhere; }
+.track { position: relative; width: 160px; height: 3px; border-radius: 999px; overflow: hidden; background: var(--border-menu); }
+.track::after { content: ''; position: absolute; inset: 0 auto 0 0; width: 40%; border-radius: inherit; background: var(--action-fill); animation: sweep 1.4s cubic-bezier(.4, 0, .2, 1) infinite; }
+#elapsed { margin: 0; min-height: 18px; color: var(--text-muted); font-size: var(--text-meta-size); font-variant-numeric: tabular-nums; }
+@keyframes breathe { 0%, 100% { transform: scale(1); opacity: .92; } 50% { transform: scale(1.04); opacity: 1; } }
+@keyframes sweep { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+@media (prefers-reduced-motion: reduce) { .mark { animation: none; } .track::after { animation: none; width: 100%; opacity: .5; } }
+</style></head><body><main>
+<img class="mark" src="../assets/ada.svg" alt="" draggable="false">
+<h1>Ada</h1>
+<p id="phase" role="status">Checking data folder permissions</p>
+<div class="track" aria-hidden="true"></div>
+<p id="elapsed"></p>
+</main></body></html>

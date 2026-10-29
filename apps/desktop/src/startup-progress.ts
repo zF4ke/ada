@@ -17,9 +17,10 @@ export async function openStartupProgress() {
   const background = process.argv.includes('--background');
   const keepAlive = () => {};
   app.on('window-all-closed', keepAlive);
-  const view = new BrowserWindow({ width: 460, height: 240, minWidth: 320, minHeight: 220, show: false,
+  // A frameless splash. Windows draws its rounded edge and shadow; the page only fills it.
+  const view = new BrowserWindow({ width: 360, height: 260, resizable: false, maximizable: false, minimizable: false, fullscreenable: false, frame: false, show: false,
     ...(background ? { x: -30000, y: 0, focusable: false } : {}),
-    title: 'Opening Ada', autoHideMenuBar: true, backgroundColor: '#0a0a0a',
+    title: 'Opening Ada', skipTaskbar: false, backgroundColor: '#0a0a0a',
     webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false } });
   view.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   view.webContents.on('will-navigate', event => event.preventDefault());
@@ -31,7 +32,7 @@ export async function openStartupProgress() {
   const refresh = () => {
     if (view.isDestroyed()) return;
     const seconds = Math.floor((Date.now() - started) / 1000);
-    void view.webContents.executeJavaScript(`document.getElementById('phase').textContent=${JSON.stringify(phase)};document.getElementById('elapsed').textContent=${JSON.stringify(`${seconds} ${seconds === 1 ? 'second' : 'seconds'} elapsed`)};`).catch(() => {});
+    void view.webContents.executeJavaScript(`document.getElementById('phase').textContent=${JSON.stringify(phase)};document.getElementById('elapsed').textContent=${JSON.stringify(seconds >= 8 ? `${seconds} seconds` : '')};`).catch(() => {});
   };
   let timer: ReturnType<typeof setInterval> | undefined;
   const onQuit = () => { quitting = true; controller.abort(new Error('Ada startup was cancelled.')); if (timer) clearInterval(timer); };
