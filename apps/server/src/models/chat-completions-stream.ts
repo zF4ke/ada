@@ -17,6 +17,18 @@ export function parseUsage(value: unknown): ModelUsage {
     cost, accounting: cost === null ? 'unknown' : 'observed', native };
 }
 
+const joinable: Record<string, 'text' | 'summary'> = { 'reasoning.text': 'text', 'reasoning.summary': 'summary' };
+/** A signed block is complete, so a following piece starts a new detail. */
+export function appendReasoningDetail(details: unknown[], detail: unknown) {
+  const last = details.at(-1) as Record<string, unknown> | undefined, next = detail as Record<string, unknown> | null;
+  const field = next && typeof next === 'object' ? joinable[String(next.type)] : undefined;
+  const same = (key: string) => last![key] === next![key];
+  if (!field || !last || typeof last !== 'object' || last.signature || !same('type') || !same('index') || !same('format') || !same('id')
+    || typeof last[field] !== 'string' || typeof next![field] !== 'string'
+    || Object.keys(next!).some(key => !['type', 'index', 'format', 'id', 'signature', field].includes(key))) { details.push(detail); return; }
+  details[details.length - 1] = { ...last, [field]: (last[field] as string) + (next![field] as string), ...(next!.signature ? { signature: next!.signature } : {}) };
+}
+
 export async function* readChatCompletions(body: ReadableStream<Uint8Array>, signal: AbortSignal, options: {
   validators: ReturnType<typeof compileToolValidators>; reasoningContent?: boolean; disconnectedMessage: string;
   streamError?: (error: unknown) => ModelError | undefined;
@@ -63,8 +75,9 @@ export async function* readChatCompletions(body: ReadableStream<Uint8Array>, sig
       if (delta.reasoning || options.reasoningContent && delta.reasoning_content || Array.isArray(delta.reasoning_details) && delta.reasoning_details.length) yield { kind: 'progress', phase: 'reasoning' };
       const thinking = visibleThinking(delta, options.reasoningContent);
       if (thinking) yield { kind: 'thinking', text: thinking.text, thinkingKind: thinking.kind };
-      // OpenRouter documents continuation as the complete, ordered chunk sequence.
-      if (Array.isArray(delta.reasoning_details)) reasoning.push(...delta.reasoning_details);
+      // OpenRouter documents continuation as the complete, ordered chunk sequence. Some providers stream
+      // one detail per token, so adjacent pieces of one text block are joined; order and content are kept.
+      if (Array.isArray(delta.reasoning_details)) for (const detail of delta.reasoning_details) appendReasoningDetail(reasoning, detail);
       for (const rawCall of Array.isArray(delta.tool_calls) ? delta.tool_calls : []) {
         if (finish) throw new ModelError('invalid_stream', 'Tool data arrived after termination.');
         const call = object(rawCall), index = call.index;

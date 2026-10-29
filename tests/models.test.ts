@@ -244,14 +244,24 @@ test('free admission enforces zero prices and rejects repricing, malformed price
   assert.throws(() => validateConfiguration({ ...configuration, routes: [{ ...configuration.routes[0], charging: 'paid' }] }));
 });
 
-test('provider continuation keeps ordered reasoning fragments, signatures and native termination', async () => {
-  const blocks = [
+test('provider continuation joins streamed reasoning fragments in order and keeps signatures and native termination', async () => {
+  const fragments = [
     { type: 'reasoning.text', text: 'First ', id: 'r1', index: 0, signature: null },
     { type: 'reasoning.text', text: 'then second', id: 'r1', index: 0, signature: 'signed-data' },
-    { type: 'reasoning.encrypted', data: 'opaque-data', id: 'r2', index: 1 },
+    { type: 'reasoning.text', text: 'A new block', id: 'r1', index: 0 },
+    { type: 'reasoning.text', text: 'Other', index: 1, format: 'unknown' },
+    { type: 'reasoning.text', text: ' index', index: 1, format: 'unknown' },
+    { type: 'reasoning.encrypted', data: 'opaque-data', id: 'r2', index: 2 },
+    { type: 'reasoning.encrypted', data: 'opaque-more', id: 'r2', index: 2 },
+  ];
+  const blocks = [
+    { type: 'reasoning.text', text: 'First then second', id: 'r1', index: 0, signature: 'signed-data' },
+    { type: 'reasoning.text', text: 'A new block', id: 'r1', index: 0 },
+    { type: 'reasoning.text', text: 'Other index', index: 1, format: 'unknown' },
+    fragments[5], fragments[6],
   ];
   const events = await collect(new OpenRouter(async () => stream([
-    ...blocks.map(block => frame({ reasoning_details: [block] })),
+    ...fragments.map(block => frame({ reasoning_details: [block] })),
     { id: 'gen-one', choices: [{ index: 0, delta: { content: 'Answer' }, finish_reason: 'stop', native_finish_reason: 'end_turn' }] },
   ])));
   const result = events.at(-1);

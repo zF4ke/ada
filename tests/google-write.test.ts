@@ -146,4 +146,7 @@ test('an event can ask Google for a Meet link, and only events accept it', () =>
   assert.throws(() => googleWritePlan('event', { ...base, meet: 'yes' }), /meet must be true or false/);
   assert.throws(() => googleWritePlan('task', { action: 'create', taskListId: 'list', title: 'x', meet: true }), /Invalid Google write/);
   assert.equal(googleWritePlan('event', { action: 'update', calendarId: 'primary', itemId: 'event', etag: '"1"', meet: true }).method, 'PATCH', 'An existing event can gain a Meet link');
+  const removal = googleWritePlan('event', { action: 'update', calendarId: 'primary', itemId: 'event', etag: '"1"', meet: false });
+  assert.equal(removal.body!.conferenceData, null, 'Removing clears the conference');
+  assert.equal(removal.url.searchParams.get('conferenceDataVersion'), '1', 'Google ignores conference changes without the version');
 });
