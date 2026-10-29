@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Disclosure } from './design-system/disclosure.tsx';
 import { Icon, InlineNotice, TextButton } from './design-system/components.tsx';
 import type { WebSearchState } from '../../../../packages/protocol/src/web-search.ts';
+import { ConnectionStatus } from './connection-status.tsx';
 import './web-search-settings.css';
 
 export function WebSearchSettings({ inline = false }: { inline?: boolean }) {
@@ -14,6 +15,6 @@ export function WebSearchSettings({ inline = false }: { inline?: boolean }) {
     </form>
     {(error || state?.error) && <InlineNotice tone="warning">{error || state?.error}</InlineNotice>}
   </>;
-  return inline ? <section className="search-settings provider-connection" aria-label="Web search connection"><div className="provider-heading"><Icon name="search" /><h4>Web search</h4><span>{state?.configured ? 'Connected' : state ? 'Not connected' : error ? 'Unavailable' : 'Loading'}</span></div>{content}</section>
+  return inline ? <section className="search-settings provider-connection" aria-label="Web search connection"><div className="provider-heading"><Icon name="search" /><h4>Web search</h4>{state ? <ConnectionStatus connected={state.configured} /> : <span>{error ? 'Unavailable' : 'Loading'}</span>}</div>{content}</section>
     : <Disclosure className="search-settings section-card" title={<span className="section-card-title"><Icon name="search" />Web search<small>{state?.configured ? 'Serper connected' : 'Connect a search provider'}</small></span>}>{content}</Disclosure>;
 }

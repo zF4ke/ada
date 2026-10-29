@@ -10,7 +10,7 @@ import './reminder-inbox.css';
 export function useReminderInbox(ready: boolean, connectionEpoch: number) {
   const [page, setPage] = useState<ReminderPage>({ items: [], nextCursor: null });
   const [loading, setLoading] = useState(false), [dismissing, setDismissing] = useState(false), [error, setError] = useState<string>();
-  const generation = useRef(0), depth = useRef(1), acknowledged = useRef(new Set<string>()), fetching = useRef(false);
+  const generation = useRef(0), depth = useRef(1), acknowledged = useRef(new Set<string>()), fetching = useRef(false), failures = useRef(0);
   useEffect(() => {
     generation.current++; depth.current = 1; acknowledged.current.clear(); fetching.current = false;
     setPage({ items: [], nextCursor: null }); setLoading(false); setDismissing(false); setError(undefined);
@@ -27,8 +27,9 @@ export function useReminderInbox(ready: boolean, connectionEpoch: number) {
         pages.push(next); if (next.nextCursor === null) break; before = next.nextCursor;
       }
       const nextCursor = pages.at(-1)!.nextCursor;
-      setPage({ items: [...new Map(pages.reverse().flatMap(value => value.items).map(item => [item.id, item])).values()].filter(item => !acknowledged.current.has(item.id)), nextCursor }); setError(undefined);
-    } catch { if (current === generation.current) setError('Reminders could not load. Try again.'); }
+      setPage({ items: [...new Map(pages.reverse().flatMap(value => value.items).map(item => [item.id, item])).values()].filter(item => !acknowledged.current.has(item.id)), nextCursor }); setError(undefined); failures.current = 0;
+      // Polling retries every two seconds. A brief reconnect is not worth an error; three misses in a row are.
+    } catch { if (current === generation.current && ++failures.current >= 3) setError('Reminders could not load. Ada keeps trying.'); }
     finally { if (current === generation.current) { fetching.current = false; setLoading(false); } }
   }
   useEffect(() => {
@@ -68,6 +69,6 @@ export function ReminderInbox({ inbox }: { inbox: ReturnType<typeof useReminderI
         <IconButton icon="archive" label="Dismiss reminder" disabled={inbox.dismissing} onClick={() => void inbox.dismiss([reminder.id])} />
       </span></div><Markdown text={reminder.text} />
     </DismissibleItem>)}</AnimatePresence>
-    {inbox.error && <li><InlineNotice tone="danger">{inbox.error}<TextButton onClick={() => void inbox.refresh()}>Retry</TextButton></InlineNotice></li>}
+    {inbox.error && <li className="reminder-load-notice"><InlineNotice tone="warning">{inbox.error}<TextButton onClick={() => void inbox.refresh()}>Retry</TextButton></InlineNotice></li>}
   </>;
 }

@@ -1,6 +1,7 @@
 .view-tabs { position: relative; isolation: isolate; display: flex; flex-wrap: wrap; gap: 4px; padding: 4px; border-radius: 11px; background: var(--surface-section); }
 .view-tabs > button { position: relative; isolation: isolate; display: inline-flex; align-items: center; justify-content: center; gap: 8px; flex: 1 1 auto; min-height: 36px; padding: 7px 12px; border: 0; border-radius: 8px; background: transparent; color: var(--text-muted); font: 600 var(--text-control-size)/20px var(--font-ui); white-space: nowrap; transition: color var(--motion-fast) ease, background var(--motion-fast) ease; }
-.view-tabs > button:hover { color: var(--text-primary); background: var(--control-hover); }
+/* A selected option keeps its accent; hover only previews the others. */
+.view-tabs > button:not([aria-selected=true],[aria-pressed=true]):hover:enabled { color: var(--text-primary); background: var(--control-hover); }
 .view-tabs > button:is([aria-selected=true],[aria-pressed=true]) { color: var(--text-accent); }
 .view-tabs > button:disabled { cursor: default; opacity: .6; }
 .view-tabs .ui-icon { width: 17px; height: 17px; }
