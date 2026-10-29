@@ -145,6 +145,7 @@ const bridge: DesktopBridge = {
   setShortcut: accelerator => ipcRenderer.invoke('ada:set-shortcut', accelerator),
   setKeepOpen: value => ipcRenderer.invoke('ada:keep-open', value),
   setOpenExpanded: value => ipcRenderer.invoke('ada:open-expanded', value),
+  setOnboarded: value => ipcRenderer.invoke('ada:onboarded', value),
   windowExpanded: () => ipcRenderer.invoke('ada:window-expanded'),
   onWindowExpanded: listener => { const receive = (_event: Electron.IpcRendererEvent, expanded: boolean) => listener(expanded); ipcRenderer.on('ada:window-expanded', receive); return () => ipcRenderer.removeListener('ada:window-expanded', receive); },
   displaySettings: () => ipcRenderer.invoke('ada:display-settings'),

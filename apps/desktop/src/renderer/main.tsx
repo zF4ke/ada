@@ -16,6 +16,7 @@ import { useLatestMessages } from './use-latest-messages.ts';
 import { ArtifactWindow } from './artifact.tsx';
 import { NavigationRail } from './navigation.tsx';
 import { ReminderPopups } from './reminder-popup.tsx';
+import { Onboarding, needsOnboarding } from './onboarding.tsx';
 import type { Destination } from '../../../../packages/protocol/src/navigation.ts';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { AnimatePresence, MotionConfig } from 'motion/react';
@@ -185,6 +186,17 @@ function App() {
     } catch { setError('Could not save your input. Your text is still here.'); }
     finally { submissionInFlight.current = false; setSubmitting(false); field.current?.focus(); }
   }
+  // First run: a fresh install with no model connected opens the setup guide. Settings can reopen it.
+  const [setup, setSetup] = useState(false);
+  const onboarded = state?.local.onboarded, connectedToServer = state?.connection === 'connected';
+  useEffect(() => {
+    if (!connectedToServer || onboarded === true) { setSetup(false); return; }
+    if (onboarded === false) { setSetup(true); return; }
+    let current = true;
+    void window.ada.models().then(models => { if (current) setSetup(needsOnboarding(models)); }).catch(() => {});
+    return () => { current = false; };
+  }, [connectedToServer, onboarded]);
+  if (setup) return <Onboarding shortcut={state?.local.shortcut} onFinish={async () => { await window.ada.setOnboarded(true); setSetup(false); }} />;
   if (screenSharing.share) return <ShareCompanion share={screenSharing.share} muted={screenSharing.muted} frames={screenSharing.frames} snapshot={state?.snapshot} outbox={state?.local.outbox} draft={draft} attachments={attachments} submitting={submitting} error={error ?? screenSharing.error} onDraft={text => { void saveDraft(text); }} onSubmit={() => { void submit(); }} stop={() => screenSharing.stop()} />;
   return <main className="workspace" data-models-open={modelsOpen} data-screen-open={screenSharing.open} ref={root}
     data-file-drag={attachments.dragging} {...attachments.drop}>

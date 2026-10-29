@@ -98,7 +98,9 @@ export class ModelService extends EventEmitter {
   }
   private scored(entry: ModelMetadata): ModelMetadata {
     if (entry.router || isLocalModel(entry.id) || isCliModel(entry.id) || entry.id === zenChoice.id) return entry;
-    return { ...entry, intelligence: this.intelligence.score(entry.id, entry.name) ?? entry.intelligence };
+    // Score the reasoning level the owner chose, when the index lists one.
+    const route = this.configuration.routes.find(item => item.model === entry.id);
+    return { ...entry, intelligence: this.intelligence.score(entry.id, entry.name, route?.effort ?? route?.reasoningEffort) ?? entry.intelligence };
   }
   /** Follow the Codex plan: a selected model the account no longer lists moves to one it does. Same subscription, no new charge. */
   private async refreshCodex() {
@@ -232,10 +234,11 @@ export class ModelService extends EventEmitter {
   async connect(key: unknown) { await this.credentials.set(key); this.credentialError = undefined; this.verified.clear(); this.emit('configuration'); return this.state(); }
   async connectZen(raw: unknown) {
     const input = object(raw);
-    if (typeof input.policy !== 'string') throw new ModelError('data_policy', 'Review Zen’s data use before connecting.');
-    await this.zen.catalog.admit(input.policy, { tools: false, images: false });
+    // Saving a key and accepting the data-use terms are separate. The terms only gate models that train on prompts.
+    if (input.policy !== undefined && typeof input.policy !== 'string') throw new ModelError('data_policy', 'Review Zen’s data use before accepting it.');
+    if (typeof input.policy === 'string') await this.zen.catalog.admit(input.policy, { tools: false, images: false });
     await this.zen.credentials.set(input.key);
-    await this.configure({ ...this.configuration, zenPolicy: input.policy });
+    if (typeof input.policy === 'string') await this.configure({ ...this.configuration, zenPolicy: input.policy });
     this.zenCredentialError = undefined; this.verified.delete(zenChoice.id); this.emit('configuration'); return this.state();
   }
   invoke(raw: unknown, signal?: AbortSignal, nativeWeb?: NativeWebAdmission) {

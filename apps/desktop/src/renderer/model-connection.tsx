@@ -18,14 +18,14 @@ export function ModelConnections({ state, busy, setState, action, save }: { stat
   const accepted = pendingChoice ?? Boolean(state.zenPolicy && (acceptedPolicy === state.zenPolicy.revision || state.configuration.zenPolicy === state.zenPolicy.revision));
   const connections = state.connections;
   return <section className="provider-connections" aria-label="Connections">
-    <div className="model-section-heading"><h3>AI providers</h3><TextButton icon="terminal" onClick={() => setDetails('environment')}>Environment setup</TextButton></div>
+    <div className="model-section-heading"><h3>AI providers</h3><span className="model-section-actions"><TextButton icon="spark" onClick={() => void window.ada.setOnboarded(false)}>Setup guide</TextButton><TextButton icon="terminal" onClick={() => setDetails('environment')}>Environment setup</TextButton></span></div>
     <section className="provider-connection" aria-label="OpenRouter connection">
       <div className="provider-heading"><BrandIcon brand="openrouter" compact /><h4>OpenRouter</h4><ConnectionStatus connected={connections?.openrouter ?? state.configured} /></div>
       <ProviderKeyForm provider="OpenRouter" configured={connections?.openrouter ?? state.configured} busy={busy} action={action} save={async key => setState(await window.ada.connectOpenRouter(key))} />
     </section>
     <section className="provider-connection" aria-label="OpenCode connection">
       <div className="provider-heading"><BrandIcon brand="opencode" compact /><h4>OpenCode</h4><ConnectionStatus connected={Boolean(connections?.zen)} /></div>
-      <ProviderKeyForm provider="Zen" configured={Boolean(connections?.zen)} busy={busy} allowed={accepted} action={action} save={async key => setState(await window.ada.connectZen(key, state.zenPolicy!.revision))}>
+      <ProviderKeyForm provider="Zen" configured={Boolean(connections?.zen)} busy={busy} action={action} save={async key => setState(await window.ada.connectZen(key, accepted && state.zenPolicy ? state.zenPolicy.revision : undefined))}>
         <label className="data-use"><input type="checkbox" role="switch" className="ui-switch" checked={accepted} disabled={busy || savingPolicy || !state.zenPolicy} aria-busy={savingPolicy} onChange={event => {
           const revision = event.target.checked ? state.zenPolicy!.revision : '';
           if (connections?.zen) {

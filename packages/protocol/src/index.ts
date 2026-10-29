@@ -33,7 +33,7 @@ export type ConversationPageRequest = { limit: number; before?: number; excluded
 export type RuntimeInfo = { node: string; sqlite: string; vector: string; foreignKeys: boolean; journal: string };
 export type Connection = { version: 1; port: number; token: string; instanceId: string; pid: number; host?: string; startupAttemptId?: string };
 export type PendingInput = { command: InputCommand; error?: string };
-export type LocalState = { version: 1; draft: string; draftAttachments?: Attachment[]; draftTargetId?: string; outbox: PendingInput[]; dismissed?: string[]; dismissedTasks?: string[]; dismissedTaskAnswers?: string[]; reminderNotices?: Record<string, string[]>; reminderDelivery?: Record<string, import('./schedules.ts').ReminderNotice[]>; reminderDeliveryCursors?: Record<string, number>; insightClientId?: string; shortcut?: string; navigationShortcuts?: import('./navigation.ts').NavigationShortcuts; keepOpen?: boolean; autoHide?: boolean; openExpanded?: boolean; display?: import('./display.ts').DisplayPreferences; alertPreferences?: import('./desktop-alerts.ts').AlertPreferences; alertLedger?: Record<string, import('./desktop-alerts.ts').AlertLedger>; controls?: { command: TaskAction; error?: string }[]; toolkit?: { command: ToolkitCommand; error?: string }[] };
+export type LocalState = { version: 1; draft: string; draftAttachments?: Attachment[]; draftTargetId?: string; outbox: PendingInput[]; dismissed?: string[]; dismissedTasks?: string[]; dismissedTaskAnswers?: string[]; reminderNotices?: Record<string, string[]>; reminderDelivery?: Record<string, import('./schedules.ts').ReminderNotice[]>; reminderDeliveryCursors?: Record<string, number>; insightClientId?: string; shortcut?: string; navigationShortcuts?: import('./navigation.ts').NavigationShortcuts; keepOpen?: boolean; autoHide?: boolean; openExpanded?: boolean; onboarded?: boolean; display?: import('./display.ts').DisplayPreferences; alertPreferences?: import('./desktop-alerts.ts').AlertPreferences; alertLedger?: Record<string, import('./desktop-alerts.ts').AlertLedger>; controls?: { command: TaskAction; error?: string }[]; toolkit?: { command: ToolkitCommand; error?: string }[] };
 export type DesktopState = {
   connection: 'connecting' | 'connected' | 'disconnected';
   connectionEpoch?: number;
@@ -170,6 +170,7 @@ export type DesktopBridge = {
   adjustWindowSize(active: boolean, reducedMotion?: boolean): Promise<void>;
   setAutoHide(value: boolean): Promise<void>;
   setOpenExpanded(value: boolean): Promise<void>;
+  setOnboarded(value: boolean): Promise<void>;
   windowExpanded(): Promise<boolean>;
   onWindowExpanded(listener: (expanded: boolean) => void): () => void;
   openExternalLink(url: string): Promise<void>;
@@ -187,7 +188,7 @@ export type DesktopBridge = {
   localModels(baseUrl: string): Promise<LocalModelDiscovery>;
   configureModels(configuration: ModelConfiguration, expectedRevision?: string): Promise<ModelState | { configurationConflict: true }>;
   connectOpenRouter(key: string): Promise<ModelState>;
-  connectZen(key: string, policy: string): Promise<ModelState>;
+  connectZen(key: string, policy?: string): Promise<ModelState>;
   webSearch(key?: string): Promise<import('./web-search.ts').WebSearchState>;
   intelligence(key?: string): Promise<import('./intelligence.ts').IntelligenceState>;
   mediaConnection(input?: import('./media.ts').MediaSettingsInput): Promise<import('./media.ts').MediaState>;

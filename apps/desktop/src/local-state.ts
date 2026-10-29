@@ -52,6 +52,7 @@ export class LocalStateStore {
     if (value.keepOpen !== undefined && typeof value.keepOpen !== 'boolean') throw new Error('The saved window setting could not be read.');
     if (value.autoHide !== undefined && typeof value.autoHide !== 'boolean') throw new Error('The saved auto-hide setting could not be read.');
     if (value.openExpanded !== undefined && typeof value.openExpanded !== 'boolean') throw new Error('The saved opening size could not be read.');
+    if (value.onboarded !== undefined && typeof value.onboarded !== 'boolean') throw new Error('The saved setup state could not be read.');
     if (value.navigationShortcuts !== undefined) parseNavigationShortcuts(value.navigationShortcuts);
     if (value.alertPreferences !== undefined) value.alertPreferences = parseAlertPreferences(value.alertPreferences);
     if (value.display !== undefined) parseDisplayPreferences(value.display);

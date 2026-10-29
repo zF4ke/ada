@@ -1,0 +1,35 @@
+/* First-run setup. One focused column; the native window owns the outer edge. */
+.onboarding { height: 100vh; box-sizing: border-box; overflow-y: auto; padding: var(--space-6) var(--space-6) 0; background: var(--surface-opaque); -webkit-app-region: drag; scrollbar-gutter: stable; }
+.onboarding :is(button, a, input, label, select, textarea, .onboarding-choice) { -webkit-app-region: no-drag; }
+.onboarding-progress { display: flex; gap: 6px; margin: 0 auto var(--space-6); max-width: 440px; }
+.onboarding-progress > span { flex: 1; height: 3px; border-radius: 999px; background: var(--border-menu); transition: background var(--motion-enter) ease; }
+.onboarding-progress > span[data-done=true] { background: var(--action-fill); }
+.onboarding-step { display: grid; gap: var(--space-4); max-width: 440px; margin: 0 auto; }
+.onboarding-step > h2 { margin: 0; color: var(--text-primary); font-size: 22px; line-height: 30px; font-weight: 600; }
+.onboarding-lead { margin: 0; color: var(--text-muted); font-size: var(--text-body-size); line-height: var(--line-body); }
+.onboarding-logo { width: 56px; height: 56px; margin-top: var(--space-2); user-select: none; }
+.onboarding-points { display: grid; gap: var(--space-3); margin: var(--space-1) 0 0; padding: 0; list-style: none; }
+.onboarding-points li { display: flex; align-items: flex-start; gap: var(--space-3); color: var(--text-body); line-height: 1.5; }
+.onboarding-points .ui-icon { flex: none; width: 18px; height: 18px; margin-top: 2px; color: var(--text-accent); }
+.onboarding kbd { padding: 1px 6px; border: 1px solid var(--border-menu); border-radius: 6px; background: var(--surface-field); font: 600 12px var(--font-ui); color: var(--text-primary); }
+.onboarding-choice { display: grid; gap: var(--space-2); padding: var(--space-3) var(--space-4); border: 1px solid var(--border-section); border-radius: var(--radius-panel); background: var(--surface-section); transition: border-color var(--motion-hover) ease; }
+.onboarding-choice[data-connected=true] { border-color: var(--selection-border); }
+.onboarding-choice-heading { display: flex; align-items: center; gap: var(--space-3); min-height: 32px; }
+.onboarding-choice-heading h3 { flex: 1; margin: 0; color: var(--text-primary); font-size: var(--text-control-size); font-weight: 600; }
+.onboarding-choice-mark { display: grid; place-items: center; width: 28px; height: 28px; flex: none; border-radius: 8px; background: var(--surface-field); color: var(--text-accent); }
+.onboarding-choice-mark .ui-icon { width: 17px; height: 17px; }
+.onboarding-choice p, .onboarding-extra .setting-detail { margin: 0; color: var(--text-muted); font-size: var(--text-status-size); line-height: 1.5; }
+.onboarding a { color: var(--text-link); text-decoration: none; }
+.onboarding a:hover { text-decoration: underline; }
+.onboarding-choice .text-button { justify-self: start; }
+.onboarding-extra { display: grid; gap: var(--space-2); padding: var(--space-3) var(--space-4) var(--space-4); border: 1px solid var(--border-section); border-radius: var(--radius-panel); background: var(--surface-section); }
+.onboarding-extra .provider-connection { padding: 0; border: 0; }
+.onboarding-check { display: grid; place-items: center; width: 52px; height: 52px; border-radius: 999px; background: color-mix(in srgb, var(--action-fill) 16%, transparent); color: var(--text-accent); }
+.onboarding-check .ui-icon { width: 26px; height: 26px; stroke-width: 2.4; }
+/* Back and Continue stay reachable when a step is taller than the window. */
+.onboarding-actions { position: sticky; bottom: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); margin-top: var(--space-1); padding: var(--space-3) 0 var(--space-5, 20px); background: linear-gradient(to bottom, transparent, var(--surface-opaque) 40%); }
+.onboarding-primary { display: inline-flex; align-items: center; gap: var(--space-2); min-height: 40px; padding: 8px 16px 8px 18px; border: 1px solid var(--action-border); border-radius: var(--radius-control); background: var(--action-fill); color: var(--text-action); box-shadow: var(--action-shadow); font: 600 var(--text-control-size)/20px var(--font-ui); transition: background var(--motion-hover) ease, box-shadow var(--motion-hover) ease, transform var(--motion-press) ease; }
+.onboarding-primary:hover:enabled { background: var(--action-hover); box-shadow: var(--action-hover-shadow); }
+.onboarding-primary:active:enabled { transform: scale(.98); }
+.onboarding-primary:disabled { opacity: .6; cursor: default; }
+.onboarding-primary .ui-icon { width: 16px; height: 16px; }

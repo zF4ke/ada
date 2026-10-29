@@ -324,6 +324,12 @@ async function main() {
     if (!companion?.active()) view.setAlwaysOnTop(value);
     view.webContents.send('ada:state-change', conversation.state());
   });
+  ipcMain.handle('ada:onboarded', async (event, value: boolean) => {
+    guard(event);
+    if (typeof value !== 'boolean') throw new Error('Invalid setup state.');
+    await local.change(state => ({ ...state, onboarded: value }));
+    view.webContents.send('ada:state-change', conversation.state());
+  });
   ipcMain.handle('ada:open-expanded', async (event, value: boolean) => {
     guard(event);
     if (typeof value !== 'boolean') throw new Error('Invalid opening size.');

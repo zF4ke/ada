@@ -280,3 +280,4 @@
 .model-search-empty { margin: 8px 12px 12px; color: var(--text-muted); font-size: var(--text-status-size); }
 @media (max-width: 520px) { .model-filter > .search-input { max-width: none; flex-basis: 100%; } }
 .model-groups > button { min-height: 32px; padding: 5px 10px; font-size: var(--text-status-size); }
+.model-section-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
