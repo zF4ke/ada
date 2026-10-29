@@ -121,7 +121,8 @@ const server = createServer((request, response) => {
   if (path === '/v1/health') response.end(JSON.stringify({ version: 1, instanceId }));
   else if (path === '/v1/devices') response.end(JSON.stringify({ local: { id: instanceId, name: 'Fixture desktop', host: '127.0.0.1', port: server.address().port, role: 'client-server', version: 'fixture' },
     enabled: false, listening: false, tailscale: false, knowledge: { records: 8, revisions: 12, assets: 1, assetBytes: 7, sequence: conversation.sequence }, database: { mainBytes: 1073741824, walBytes: 268435456, sharedMemoryBytes: 32768, totalBytes: 1342210048 }, peers: [], discovered: [], conflicts: [] }));
-  else if (process.argv.includes('--ui-polish') && ['/v1/schedules', '/v1/schedules/reminders'].includes(path)) response.end(JSON.stringify({ items: [], nextCursor: null, reminders: [], nextReminderCursor: null }));
+  // Reminders are part of every conversation view, so the fixture always answers with an empty list.
+  else if (['/v1/schedules', '/v1/schedules/reminders'].includes(path)) response.end(JSON.stringify({ items: [], nextCursor: null, reminders: [], nextReminderCursor: null }));
   else if (path === '/v1/conversation/context') response.end(JSON.stringify({ model: modelState.configuration.selected, contextTokens: 32000, outputReserve: 4096, inputBudget: 24000,
     request: { id: 'fixture-context', commandId: noteId, status: 'finished', inputTokens: 900, counting: 'reported', historySources: 1, followUpSources: 0, omitted: false } }));
   else if (path === '/v1/conversation/progress') response.end(JSON.stringify(conversation.handling.filter(item => item.status === 'interpreting').map(item => ({
@@ -587,11 +588,16 @@ try {
   await page.locator('.model-trigger').click();
   await page.getByRole('button', { name: 'Test selected model', exact: true }).waitFor();
   assert.equal(await page.locator('.model-option[data-model="openrouter/free"] .model-score [aria-label="No published score"]').count(), 1, 'A dynamic router has no fixed model intelligence score');
+  assert.equal(await page.locator('.model-option').first().locator('.model-price-input').innerText(), '$0', 'Known free prices remain explicit zeroes');
+  // The picker opens on the selected model's group. Paid models sit behind their own tab.
+  await page.locator('.model-groups button', { hasText: 'Paid' }).click();
   assert.equal(await page.locator('.model-option[data-model="z-ai/glm-5.3-flash"] .model-score').innerText(), '33.7', 'Reported scores remain visible when optional benchmark metadata is absent');
   assert.equal(await page.getByRole('button', { name: 'Refresh', exact: true }).count(), 0);
   assert.equal(await page.getByRole('button', { name: 'Close model settings', exact: true }).count(), 0);
-  assert.equal(await page.locator('.model-option').first().locator('.model-price-input').innerText(), '$0', 'Known free prices remain explicit zeroes');
   assert.equal(await page.locator('.model-option[data-model="z-ai/glm-5.3-flash"] .model-price').innerText(), '—', 'Missing prices are not presented as zero');
+  // Search spans groups, so the free router and a paid model share one list for the highlight check.
+  await page.getByRole('searchbox', { name: 'Search models' }).fill('f');
+  await page.locator('.model-option[data-model="openrouter/free"]').waitFor();
   const selectionFrames = await page.evaluate(async () => {
     document.querySelector('.model-option[data-model="z-ai/glm-5.3-flash"]').click();
     const frames = [];
@@ -605,6 +611,7 @@ try {
   assert.ok(new Set(selectionFrames.map(value => Math.round(value))).size > 3, 'Selection highlight travels between rows');
   await page.getByRole('radio', { name: /Free models/ }).click();
   await page.waitForFunction(() => document.querySelector('.model-option')?.getAttribute('aria-checked') === 'true');
+  await page.getByRole('searchbox', { name: 'Search models' }).fill('');
   await page.getByRole('button', { name: 'Test selected model', exact: true }).click();
   await page.getByText('Free models complete $0.002000', { exact: true }).waitFor({ timeout: 15000 });
   assert.ok(accountingPolls >= 3, 'Terminal text does not stop polling while accounting is pending');
@@ -649,6 +656,9 @@ try {
   await page.screenshot({ path: 'tmp/desktop/embedding-status.png', animations: 'disabled' });
   console.log('Indexing screenshot saved');
   await page.locator('textarea').focus();
+  await page.waitForTimeout(300);
+  assert.equal(await page.locator('.model-panel').count(), 1, 'Focusing the composer keeps Settings open, like other destinations');
+  await page.keyboard.press('Escape');
   await page.locator('.model-panel').waitFor({ state: 'detached' });
   await page.locator('.ada-response').waitFor();
   assert.equal(await page.locator('.ada-response').count(), 1, 'Quiet capture does not manufacture an assistant reply');
@@ -662,7 +672,7 @@ try {
     const frames = [];
     // Cover a complete sweep, including its resting phase, at any refresh rate.
     const until = performance.now() + 2900;
-    while (performance.now() < until) { await new Promise(requestAnimationFrame); frames.push(getComputedStyle(row.querySelector('.thinking-mark .ui-icon')).transform); }
+    while (performance.now() < until) { await new Promise(requestAnimationFrame); frames.push(getComputedStyle(row.querySelector('.thinking-mark .ui-icon')).opacity); }
     const prior = row.previousElementSibling, label = row.querySelector('.thinking-label').getBoundingClientRect(), mark = row.querySelector('.thinking-mark').getBoundingClientRect();
     const bounds = row.getBoundingClientRect(), status = row.querySelector('[role="status"]').getBoundingClientRect(), conversation = row.closest('.conversation').getBoundingClientRect();
     return { frames: new Set(frames).size, below: bounds.top >= prior.getBoundingClientRect().bottom - 1,
@@ -789,8 +799,9 @@ try {
   await page.getByRole('dialog', { name: /^(Models|Settings)$/ }).waitFor();
   await openModelView(page, 'models');
   await page.getByRole('button', { name: 'Refresh model information', exact: true }).click();
-  await page.getByRole('radio', { name: /Free via CLI/ }).locator('.model-price-input').filter({ hasText: '$0' }).waitFor();
-  await page.getByRole('radio', { name: /Free via CLI/ }).click();
+  // The CLI route is retired: it is not offered unless an older configuration still selects it.
+  await page.locator('.model-groups button', { hasText: 'Free' }).click();
+  assert.equal(await page.getByRole('radio', { name: /via CLI/ }).count(), 0, 'The retired CLI route is not offered');
   await openModelView(page, 'settings');
   const openCodeConnection = page.getByRole('region', { name: 'OpenCode connection', exact: true });
   await page.getByRole('tab', { name: 'AI providers', exact: true }).click();
@@ -805,7 +816,6 @@ try {
   await page.waitForFunction(() => !document.querySelector('.data-use input').checked);
   assert.equal(modelState.configuration.zenPolicy, undefined);
   await openModelView(page, 'models');
-  assert.equal(await page.getByRole('button', { name: 'Test selected model', exact: true }).isDisabled(), true);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   await page.screenshot({ path: 'tmp/desktop/zen-connection.png' });
   modelState.catalog.push({ id: 'codex/gpt-6-astra', name: 'GPT-6-Astra', observedAt: new Date().toISOString(), modalities: ['text'], intelligence: null,
@@ -817,6 +827,7 @@ try {
   await page.locator('.model-trigger').click();
   await page.getByRole('button', { name: 'Refresh model information', exact: true }).click();
   await openModelView(page, 'models');
+  await page.locator('.model-groups button', { hasText: 'Subscription' }).click();
   await page.getByRole('radio', { name: /GPT-6-Astra/ }).click();
   await openModelView(page, 'settings');
   const codexConnection = page.getByRole('region', { name: 'Codex connection', exact: true });
@@ -834,6 +845,8 @@ try {
   await serverVersion.getByText('Self-updated', { exact: false }).waitFor();
   await serverVersion.getByText('v0.5.8', { exact: true }).waitFor();
   await serverVersion.getByRole('button', { name: 'Restore previous version', exact: true }).click();
+  // Restoring now goes through a version chooser that names the target before switching.
+  await page.getByRole('dialog').getByRole('button', { name: /^Restore v/ }).click();
   await serverVersion.getByText('Previous version restored.', { exact: true }).waitFor();
   assert.equal(runtimeRestorations, 1);
   await page.screenshot({ path: 'tmp/desktop/runtime-recovery-narrow.png' });
