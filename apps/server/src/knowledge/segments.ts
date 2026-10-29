@@ -6,6 +6,8 @@ export const segmentationPolicy = { version: 'structure-v1', tokenizer: embeddin
 export const segmentRepresentation = JSON.stringify(segmentationPolicy);
 export type TextSegment = { ordinal: number; start: number; end: number; tokens: number; inputHash: string; text: string };
 type Range = { start: number; end: number; section: number };
+/** Generous characters-per-token bound. Longer spans exceed the token limit in practice and are split instead of counted. */
+const countableCharacters = 16;
 
 function boundary(text: string, offset: number) {
   return offset > 0 && offset < text.length && /[\uDC00-\uDFFF]/.test(text[offset]!) && /[\uD800-\uDBFF]/.test(text[offset - 1]!) ? offset - 1 : offset;
@@ -37,12 +39,15 @@ export function segmentText(text: string, policy: { target: number; overlap: num
   if (!text.isWellFormed()) embeddingTokens(text); // Retain and report malformed source rather than replacing its bytes.
   if (!text) return [];
   const cores: Range[] = [];
+  // The tokenizer overflows the stack on very long strings. A span far longer than any limit
+  // is split by the windowed path below, which only tokenizes a few thousand characters at once.
+  const countable = (start: number, end: number, tokens: number) => end - start <= tokens * countableCharacters;
   for (const block of blocks(text)) {
     const previous = cores.at(-1);
-    if (previous && previous.section === block.section && embeddingTokens(text.slice(previous.start, block.end)) <= policy.target) {
+    if (previous && previous.section === block.section && countable(previous.start, block.end, policy.target) && embeddingTokens(text.slice(previous.start, block.end)) <= policy.target) {
       previous.end = block.end; continue;
     }
-    if (embeddingTokens(text.slice(block.start, block.end)) <= policy.maximum) { cores.push(block); continue; }
+    if (countable(block.start, block.end, policy.maximum) && embeddingTokens(text.slice(block.start, block.end)) <= policy.maximum) { cores.push(block); continue; }
     let start = block.start;
     while (start < block.end) {
       let end = boundary(text, Math.min(block.end, start + policy.target * 4));

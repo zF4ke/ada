@@ -60,6 +60,8 @@ export function EmbeddingSettings({ configuration, metadata, busy, visible = tru
   const cost = refreshing ? 'Checking search pricing…' : !information?.error && endpoint?.price.input !== null && endpoint?.price.input !== undefined
     ? `$${(endpoint.price.input * 1_000_000).toLocaleString(undefined, { maximumFractionDigits: 4 })} / 1M input tokens` : 'Price unavailable';
   const failures = status?.generation === current?.generation ? [...status?.errors ?? [], ...status?.sources ?? [], ...status?.queryErrors ?? []] : [];
+  // Source failures happen while splitting text locally. Only failed embedding requests are charged again.
+  const charged = status?.generation === current?.generation && Boolean(status?.errors?.length || status?.queryErrors?.length);
   async function retry(button: HTMLButtonElement) {
     const ownedFocus = document.activeElement === button;
     setRetrying(true);
@@ -91,7 +93,7 @@ export function EmbeddingSettings({ configuration, metadata, busy, visible = tru
     {failures.length > 0 && <section className="embedding-problems" aria-label="Indexing problems"><h4>{failures.length} indexing {failures.length === 1 ? 'problem' : 'problems'}</h4>
       <div className="embedding-problem-list">{failures.map((failure, index) => <p key={index}>{failure.error}</p>)}</div>
       <button className="text-button" disabled={busy || retrying} onClick={event => void retry(event.currentTarget)}>Retry failed requests</button>
-      <p>Retries create new requests with separate usage charges.</p>
+      {charged && <p>Retries create new requests with separate usage charges.</p>}
     </section>}
     <section className="embedding-advanced" aria-label="Search configuration"><h4>Search configuration</h4>
       <p className="setting-detail">{embeddingCandidate} via OpenRouter</p>

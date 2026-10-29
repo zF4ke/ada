@@ -51,3 +51,14 @@ test('Stop interrupts expensive token validation before any embedding request is
     assert.equal(requests, 0);
   } finally { clearTimeout(timer); }
 });
+
+test('a megabyte-sized block segments without overflowing the tokenizer and covers every character', () => {
+  // One block with no blank lines, mixing prose and a long unbroken token, like an exported log or encoded payload.
+  const text = Array.from({ length: 3000 }, (_, index) => `Line ${index}: ${'lorem ipsum dolor sit amet '.repeat(10)}${'x'.repeat(index % 7 === 0 ? 2000 : 0)}`).join('\n');
+  assert.ok(text.length > 1_000_000);
+  const segments = segmentText(text);
+  assert.ok(segments.length > 100);
+  let covered = 0;
+  for (const segment of segments) { assert.ok(segment.start <= covered && segment.end > covered, 'Segments stay contiguous'); covered = segment.end; assert.ok(segment.tokens <= 8191); }
+  assert.equal(covered, text.length, 'Every character is covered');
+});
