@@ -21,8 +21,22 @@ test('scores match by model identity, then name, and ambiguous names stay unscor
   assert.equal(findIntelligence(entries, 'z-ai/glm-5.3-flash')?.value, 33.7);
   assert.equal(findIntelligence(entries, 'codex/gpt-6-luna')?.value, 61.2);
   assert.equal(findIntelligence(entries, 'example/unknown', 'GPT-6 Luna')?.value, 61.2, 'Display name is the fallback');
-  assert.equal(findIntelligence(entries, 'example/other', 'DeepSeek V4 Flash'), undefined, 'Two models share that name');
+  assert.equal(findIntelligence(entries, 'example/other', 'DeepSeek V4 Flash')?.value, 40, 'A shared name resolves to the top reasoning level');
   assert.equal(findIntelligence(entries, 'deepseek/deepseek-v4-flash')?.value, 40, 'An exact identity still resolves');
+  const twins = [{ slug: 'echo-a', name: 'Echo', creator: 'x', value: 1 }, { slug: 'echo-b', name: 'Echo', creator: 'x', value: 2 }];
+  assert.equal(findIntelligence(twins, 'example/echo', 'Echo'), undefined, 'Two distinct models with one name stay unscored');
+});
+
+test('scores follow the chosen reasoning level, dated releases and creator prefixes', () => {
+  const index = [{ slug: 'gpt-6-luna', name: 'GPT-6 Luna (Max)', creator: 'openai', value: 27.8 }, { slug: 'gpt-6-luna-medium', name: 'GPT-6 Luna (Medium)', creator: 'openai', value: 18.3 },
+    { slug: 'deepseek-v4-1-flash-1017', name: 'DeepSeek V4.1 Flash 1017 (Max)', creator: 'deepseek', value: 32.5 },
+    { slug: 'nvidia-nemotron-3-ultra-550b-a55b', name: 'Nemotron 3 Ultra 550B A55B (Reasoning)', creator: 'nvidia', value: 11.8 }];
+  assert.equal(findIntelligence(index, 'codex/gpt-6-luna')?.value, 27.8, 'The default is the top level');
+  assert.equal(findIntelligence(index, 'codex/gpt-6-luna', undefined, 'medium')?.value, 18.3);
+  assert.equal(findIntelligence(index, 'codex/gpt-6-luna', undefined, 'max')?.value, 27.8);
+  assert.equal(findIntelligence(index, 'deepseek/deepseek-v4.1-flash')?.value, 32.5, 'A single dated release matches');
+  assert.equal(findIntelligence(index, 'nvidia/nemotron-3-ultra-550b-a55b:free')?.value, 11.8, 'A creator prefix on the slug matches');
+  assert.equal(findIntelligence(index, 'z-ai/glm-5.3-flash', 'Z.ai: GLM 5.3 Flash'), undefined, 'An unlisted model stays unscored');
 });
 
 test('the Artificial Analysis list is parsed defensively', () => {

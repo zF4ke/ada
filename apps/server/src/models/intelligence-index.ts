@@ -62,8 +62,8 @@ export class IntelligenceIndex {
       this.error = undefined;
     } catch (error) { this.error = error instanceof Error ? error.message : 'Artificial Analysis scores could not be refreshed.'; }
   }
-  score(id: string, name?: string): IntelligenceScore | null {
-    const entry = this.cache && findIntelligence(this.cache.models, id, name);
+  score(id: string, name?: string, effort?: string): IntelligenceScore | null {
+    const entry = this.cache && findIntelligence(this.cache.models, id, name, effort);
     return entry ? { value: entry.value, benchmark: 'Artificial Analysis Intelligence Index', version: null, reasoning: null, modelRevision: entry.slug, source: endpoint, observedAt: this.cache!.observedAt } : null;
   }
 }
