@@ -363,6 +363,11 @@ export async function startServer(dataDirectory: string, options: { suspended?: 
         const page = await persistence.reviews('configure', value);
         answer(response, 200, { ...page, jobs: page.jobs.map(job => ({ ...job, ...(job.task ? { task: presentTask(job.task) } : {}) })) });
         await services.work.refresh(); changes.emit('commit');
+      } else if (request.method === 'GET' && url.pathname === '/v1/models/intelligence') {
+        answer(response, 200, services.models.intelligence.state());
+      } else if (request.method === 'POST' && url.pathname === '/v1/models/intelligence') {
+        try { answer(response, 200, await services.models.intelligence.connect(await read())); }
+        catch (error) { if (error instanceof ModelError) throw error; throw new ModelError('invalid_key', error instanceof Error ? error.message : 'Enter a valid API key.'); }
       } else if (request.method === 'GET' && url.pathname === '/v1/models/search') {
         answer(response, 200, await webSearch.state());
       } else if (request.method === 'POST' && url.pathname === '/v1/models/search') {

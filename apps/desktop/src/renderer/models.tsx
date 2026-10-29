@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { motion, useReducedMotion } from 'motion/react';
-import { allModelChoices as modelChoices, cliChoice, localChoice, isCodexModel, isLocalModel, type ModelAttempt, type ModelState } from '../../../../packages/protocol/src/models.ts';
+import { allModelChoices as modelChoices, cliChoice, localChoice, isCodexModel, codexWebSearch, isLocalModel, type ModelAttempt, type ModelState } from '../../../../packages/protocol/src/models.ts';
 import { ViewTitle, Icon, InlineNotice } from './design-system/components.tsx';
 import { ModelBrandIcon } from './design-system/brand-icon.tsx';
 import { EmbeddingSettings } from './embedding-settings.tsx';
@@ -88,12 +88,13 @@ export function ModelPicker({ connected, onOpenChange, trailing, closeRevision =
     panel.current?.querySelector<HTMLButtonElement>(view === 'models' ? '[aria-checked="true"]' : '[role="tab"][aria-selected="true"]')?.focus({ preventScroll: true });
   }, [open, view]);
   useEffect(() => {
-    if (!open) return;
+    // The model dropdown yields to the composer. Settings is a destination like Tasks or Memory and stays open.
+    if (!open || settingsSelected) return;
     const focusComposer = (event: Event) => { if (event.target instanceof Element && event.target.closest('.composer, .task-target')) toggle(false); };
     document.addEventListener('focusin', focusComposer);
     document.addEventListener('pointerdown', focusComposer);
     return () => { document.removeEventListener('focusin', focusComposer); document.removeEventListener('pointerdown', focusComposer); };
-  }, [open]);
+  }, [open, settingsSelected]);
   useEffect(() => {
     if (!open) return;
     // Nested menus consume their own Escape. This also covers the brief body-focus
@@ -101,7 +102,8 @@ export function ModelPicker({ connected, onOpenChange, trailing, closeRevision =
     const escape = (event: KeyboardEvent) => { if (event.key === 'Escape' && !document.querySelector('dialog:modal')) { event.preventDefault(); close(); } };
     window.addEventListener('keydown', escape);
     return () => window.removeEventListener('keydown', escape);
-  }, [open]);
+    // Re-register when Settings is selected, so closing it also leaves the Settings destination.
+  }, [open, settingsSelected]);
   useEffect(() => {
     if (!attempt || (attempt.status !== 'running' && !attempt.accountingPending)) return;
     let alive = true;
@@ -146,7 +148,7 @@ export function ModelPicker({ connected, onOpenChange, trailing, closeRevision =
       <div className="model-panel-scroll" ref={scroll}><div className="model-panel-content">
       <motion.div initial={false} animate={tabAnimation('models')} transition={tabTransition} role={onSettingsRequested ? 'region' : 'tabpanel'} id="model-panel-models" aria-labelledby={onSettingsRequested ? 'model-panel-title' : 'model-tab-models'} hidden={view !== 'models'}>
       {state && <ModelReasoning key={`reasoning:${selected}`} state={state} busy={busy} save={updateConfiguration} />}
-      {state?.nativeWebSupported === true && isCodexModel(selected) && selectedRoute && <ModelWebSearch key={`web:${selected}`} checked={selectedRoute.nativeWeb === true} busy={busy}
+      {state?.nativeWebSupported === true && isCodexModel(selected) && selectedRoute && <ModelWebSearch key={`web:${selected}`} checked={codexWebSearch(selectedRoute)} busy={busy}
         save={value => updateConfiguration(configuration => updateModelRoute(configuration, selected, route => ({ ...route, nativeWeb: value })))} />}
       {state && <AddOpenRouterModel state={state} busy={busy} refresh={() => action(async () => setState(await window.ada.models(true)))} add={async (id, free) => {
         await updateConfiguration(configuration => ({ ...configuration, selected: id, routes: configuration.routes.some(route => route.model === id) ? configuration.routes : [...configuration.routes, { model: id, providers: [], charging: free ? 'free' as const : 'paid' as const, providerSelection: 'automatic' as const }] }));

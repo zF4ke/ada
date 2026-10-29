@@ -34,7 +34,7 @@
 .model-column-head { padding: var(--space-2) var(--space-3); color: var(--text-muted); font-size: var(--text-meta-size); }
 .model-option { width: 100%; text-align: left; position: relative; isolation: isolate; padding: 9px 12px; color: var(--text-body); border: 1px solid transparent; border-radius: var(--radius-control); background: transparent; font-size: var(--text-control-size); }
 .model-option { transition: background var(--motion-hover) ease, color var(--motion-hover) ease; }
-.model-option:hover { background: var(--surface-row-hover); }
+.model-option:not([aria-checked=true]):hover { background: var(--surface-row-hover); }
 .model-option:active { background: var(--control-hover); }
 .model-option > span:not(.model-selection) { position: relative; }
 .model-selection { position: absolute; inset: 0; z-index: -1; border: 1px solid var(--selection-border); background: var(--selection-fill); border-radius: inherit; pointer-events: none; }
@@ -259,3 +259,24 @@
 
 .data-use { display: flex; align-items: center; gap: 8px; }
 .window-settings { display: grid; gap: 12px; }
+
+/* Model group filter: one compact row of peer tabs above the list. */
+.model-filter { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 12px 8px; }
+.model-filter > .model-groups { flex: 1 1 auto; }
+.model-filter > .search-input { flex: 1 1 160px; max-width: 240px; }
+.model-filter > .search-input input { width: 100%; min-width: 0; min-height: 38px; padding: 8px 36px 8px 12px; border: 1px solid var(--border-menu); border-radius: var(--radius-control); background: var(--surface-field); color: var(--text-body); font: inherit; }
+.model-filter > .search-input input:focus-visible { outline: 1px solid var(--focus-ring); outline-offset: -1px; }
+.model-filter > .search-input input::placeholder { color: var(--text-placeholder); }
+/* Keep the four group tabs on one row at every width. */
+#model-panel-models .view-tabs.model-groups { display: flex; flex-wrap: nowrap; }
+#model-panel-models .view-tabs.model-groups > button { flex: 1 1 auto; min-width: 0; gap: 6px; padding: 5px 8px; }
+#model-panel-models .view-tabs.model-groups .ui-icon { width: 16px; height: 16px; flex: none; }
+#model-panel-models .view-tabs.model-groups .view-tab-count { min-width: 18px; padding: 0 5px; border-radius: 999px; background: var(--surface-row-hover); line-height: 18px; font-size: 11px; }
+#model-panel-models .view-tabs.model-groups > button:is([aria-pressed=true]) .view-tab-count { background: color-mix(in srgb, var(--action-fill) 18%, transparent); color: var(--text-accent); }
+@media (max-width: 480px) { #model-panel-models .view-tabs.model-groups .view-tab-count { display: none; } }
+/* While searching, the tabs stay put but no longer claim the selection. */
+.model-filter[data-searching=true] .model-groups .view-tab-selection { opacity: 0; }
+.model-filter[data-searching=true] .model-groups > button { color: var(--text-muted); }
+.model-search-empty { margin: 8px 12px 12px; color: var(--text-muted); font-size: var(--text-status-size); }
+@media (max-width: 520px) { .model-filter > .search-input { max-width: none; flex-basis: 100%; } }
+.model-groups > button { min-height: 32px; padding: 5px 10px; font-size: var(--text-status-size); }

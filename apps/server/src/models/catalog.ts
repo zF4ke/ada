@@ -1,10 +1,12 @@
 import { modelChoices, freeRouterChoice, embeddingCandidate, type ModelMetadata, type ModelEndpoint, type Price, type ModelConfiguration } from '../../../../packages/protocol/src/models.ts';
 import { ModelError, number, object, strings } from './json.ts';
 import { freeRouterMetadata, admitFreeRouter } from './free-router.ts';
-import { isOpenRouterModel, type OpenRouterModel } from '../../../../packages/protocol/src/models.ts';
+import { isOpenRouterModel, freeOpenRouterChoices, type OpenRouterModel } from '../../../../packages/protocol/src/models.ts';
 
 const api = 'https://openrouter.ai/api/v1';
 export const metadataLifetime = 15 * 60_000;
+/** Display prices and scores change rarely. Admission verifies prices separately before each paid request. */
+export const catalogLifetime = 6 * 60 * 60_000;
 const modelUnavailable = 'This model is currently unavailable on OpenRouter. Select another model in Settings.';
 const routeUnavailable = 'No provider is currently serving this model on OpenRouter. Select another model in Settings.';
 export function parsePrice(value: unknown): Price {
@@ -47,6 +49,7 @@ export class ModelCatalog {
   private refreshing?: Promise<ModelMetadata[]>;
   private refreshingEmbedding?: Promise<ModelMetadata>;
   private admissions = new Map<string, Promise<ModelMetadata>>();
+  private loadedAt = 0;
   constructor(private readonly transport: typeof fetch = fetch) {}
   read() { return structuredClone(this.entries); }
   inventory() { return structuredClone(this.available); }
@@ -55,9 +58,11 @@ export class ModelCatalog {
     return this.refreshingEmbedding ??= this.loadEmbedding().then(() => this.readEmbedding()!).finally(() => { this.refreshingEmbedding = undefined; });
   }
   refreshModel(model: string): Promise<ModelMetadata> { return this.refreshAdmission(model); }
-  refresh(enabled: string[] = []): Promise<ModelMetadata[]> {
+  refresh(enabled: string[] = [], force = true): Promise<ModelMetadata[]> {
+    const added = enabled.filter(isOpenRouterModel).some(id => !this.enabled.includes(id));
     this.enabled = enabled.filter(isOpenRouterModel);
     if (this.refreshing) return this.refreshing;
+    if (!force && !added && this.loadedAt && Date.now() - this.loadedAt < catalogLifetime) return Promise.resolve(this.read());
     this.refreshing = Promise.all([this.load(), this.refreshEmbedding()]).then(([models]) => models).catch(error => {
       this.entries = this.choices().map(choice => ({ ...(this.entries.find(entry => entry.id === choice.id) ?? { id: choice.id, name: choice.name, observedAt: '', modalities: [], endpoints: [], intelligence: null }), errorCode: undefined, error: 'Metadata unavailable' }));
       throw error;
@@ -77,14 +82,17 @@ export class ModelCatalog {
       const raw = object(value), id = raw.id;
       if (typeof id !== 'string' || !isOpenRouterModel(id)) return [];
       const price = parsePrice(raw.pricing ?? {});
-      return [{ id, name: String(raw.name ?? id), free: price.baseFree, modalities: strings(object(raw.architecture ?? {}).input_modalities), price }];
+      return [{ id, name: String(raw.name ?? id), free: price.baseFree, modalities: strings(object(raw.architecture ?? {}).input_modalities), price, tools: strings(raw.supported_parameters).includes('tools') }];
     });
     this.entries = await Promise.all(this.choices().map(choice => this.loadChoice(choice, data)));
+    this.loadedAt = Date.now();
     return this.read();
   }
   private choices() {
     const choices: { id: string; name: string }[] = [...modelChoices];
     for (const id of this.enabled) if (!choices.some(choice => choice.id === id)) choices.push({ id, name: this.available.find(model => model.id === id)?.name ?? id });
+    // Free models that accept tool calls are offered in the picker, so their details load with the rest.
+    for (const model of freeOpenRouterChoices(this.available)) if (!choices.some(choice => choice.id === model.id)) choices.push({ id: model.id, name: model.name });
     return choices;
   }
   private async loadChoice(choice: { id: string; name: string }, data: unknown[]): Promise<ModelMetadata> {

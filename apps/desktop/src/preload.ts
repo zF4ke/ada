@@ -170,6 +170,7 @@ const bridge: DesktopBridge = {
   connectOpenRouter: key => ipcRenderer.invoke('ada:model-key', key),
   connectZen: (key, policy) => ipcRenderer.invoke('ada:zen-key', { key, policy }),
   webSearch: key => ipcRenderer.invoke('ada:web-search', key),
+  intelligence: key => ipcRenderer.invoke('ada:intelligence', key),
   mediaConnection: input => invokeRequest('ada:media-connection', input),
   personalSource: input => invokeRequest('ada:personal-source', input),
   prepareSourceUpdate: () => invokeRequest('ada:prepare-source-update'),

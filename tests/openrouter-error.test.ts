@@ -57,3 +57,12 @@ test('an unfinished OpenRouter error body is cancelled instead of blocking failu
   const error = await openRouterError(new Response(body, { status:400 }));
   assert.equal(error.code, 'provider_error'); assert.equal(cancelled, true);
 });
+
+test('free-model privacy blocks and the daily free limit explain the fix and do not retry', async () => {
+  const policy = await openRouterError(Response.json({ error: { code: 404, message: 'No endpoints found matching your data policy (Free model publication). Configure: https://openrouter.ai/settings/privacy' } }, { status: 404 }));
+  assert.equal(policy.code, 'route_unavailable'); assert.equal(policy.retryable, false); assert.match(policy.message, /openrouter\.ai\/settings\/privacy/);
+  const daily = await openRouterError(Response.json({ error: { code: 429, message: 'Rate limit exceeded: free-models-per-day. Add 10 credits to unlock 1000 free model requests per day' } }, { status: 429 }));
+  assert.equal(daily.code, 'rate_limited'); assert.equal(daily.retryable, false); assert.match(daily.message, /resets tomorrow/);
+  const minute = await openRouterError(Response.json({ error: { code: 429, message: 'Rate limit exceeded: free-models-per-min.' } }, { status: 429, headers: { 'retry-after': '20' } }));
+  assert.equal(minute.retryable, true, 'A per-minute limit still retries after its delay');
+});

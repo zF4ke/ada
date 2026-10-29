@@ -20,11 +20,23 @@ Image and voice creation use a separate API account under **AI providers > Image
 
 ## Reasoning and context
 
-Choose a supported reasoning tier beside the model list. The compact selector shows only the selected route's supported levels; **Default** leaves that choice to the provider. Providers differ in what they expose. Ada shows supplied reasoning or summaries when available; it should not invent thinking steps.
+Choose a supported reasoning tier above the model list. The compact selector shows only the selected route's supported levels; **Default** leaves that choice to the provider. Providers differ in what they expose. Ada shows supplied reasoning or summaries when available; it should not invent thinking steps.
 
 Each model has its own context and output settings. Input planning reserves room for a response and protocol overhead. Compaction preserves exact evidence through retrieval references; it does not append the full chat forever.
 
 A planning reserve is not an output ceiling. An explicitly configured model output limit remains a separate setting.
+
+## Codex models and web search
+
+The picker lists the models your signed-in Codex plan offers. If the selected model leaves the plan, Ada switches to another listed model you've enabled, or to Codex's default, on the same subscription.
+
+**Codex web search** is on by default for Codex models. Codex can then search and read pages itself during a task, on your subscription. OpenAI's search service sees the task's context. Ada's Serper search stays available either way. Turn it off per model in the model picker.
+
+## Prices and intelligence scores
+
+Prices come from OpenRouter. Ada loads them in the background at startup and every few hours; **Refresh** reloads them now. Ada remembers the last published price for each model and shows it when a refresh fails or a provider stops publishing one. Before a paid request, Ada still checks the current price.
+
+The **Index** column is the [Artificial Analysis](https://artificialanalysis.ai/) Intelligence Index. Add a free Artificial Analysis API key under **Settings > AI providers > Intelligence scores**. Ada fetches scores at most once a day and keeps the last list if a fetch fails. Without a key, Ada shows the scores OpenRouter reports, when it has them.
 
 ## Add an OpenRouter model
 

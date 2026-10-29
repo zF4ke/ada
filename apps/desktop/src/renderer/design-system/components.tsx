@@ -4,7 +4,7 @@ export function TextInput({ className = '', type = 'text', ...props }: InputHTML
   return <input type={type} className={`ui-text-input ${className}`} {...props} />;
 }
 
-export type IconName = 'apps' | 'keyboard' | 'archive' | 'terminal' | 'edit' | 'image' | 'screen' | 'window' | 'close' | 'send' | 'check' | 'circle' | 'chevron' | 'refresh' | 'key' | 'play' | 'stop' | 'model' | 'history' | 'pause' | 'clock' | 'document' | 'reply' | 'conversation' | 'tasks' | 'costs' | 'connections' | 'group' | 'checkpoint' | 'pin' | 'trash' | 'alert' | 'volume' | 'spark' | 'grid' | 'server' | 'devices' | 'laptop' | 'copy' | 'plus' | 'settings' | 'expand' | 'minimize' | 'arrow' | 'search' | 'puzzle' | 'palette' | 'git-branch';
+export type IconName = 'apps' | 'keyboard' | 'archive' | 'terminal' | 'edit' | 'image' | 'screen' | 'window' | 'close' | 'send' | 'check' | 'circle' | 'chevron' | 'refresh' | 'key' | 'play' | 'stop' | 'model' | 'history' | 'pause' | 'clock' | 'document' | 'reply' | 'conversation' | 'tasks' | 'costs' | 'connections' | 'group' | 'checkpoint' | 'pin' | 'trash' | 'alert' | 'volume' | 'spark' | 'grid' | 'server' | 'devices' | 'laptop' | 'copy' | 'plus' | 'settings' | 'expand' | 'minimize' | 'arrow' | 'search' | 'puzzle' | 'palette' | 'git-branch' | 'gift' | 'repeat' | 'coin';
 export function ViewTitle({ icon, children, id }: { icon: IconName; children: ReactNode; id?: string }) {
   return <h2 className="view-title" id={id}><Icon name={icon} />{children}</h2>;
 }
@@ -21,6 +21,9 @@ const paths: Record<IconName, string> = {
   server: 'M4 3h16v7H4zM4 14h16v7H4zM7 6.5h.01M7 17.5h.01M11 6.5h6M11 17.5h6',
   devices: 'M2 4h14v11H2zM6 19h6M9 15v4M19 8h3v13h-7v-3',
   laptop: 'M5 4h14v12H5zM2 20h20l-3-4H5l-3 4Z',
+  gift: 'M20 12v9H4v-9M2 7h20v5H2zM12 21V7M12 7H8a2.5 2.5 0 1 1 0-5c3 0 4 5 4 5ZM12 7h4a2.5 2.5 0 1 0 0-5c-3 0-4 5-4 5Z',
+  repeat: 'm17 2 4 4-4 4M3 11v-1a4 4 0 0 1 4-4h14M7 22l-4-4 4-4M21 13v1a4 4 0 0 1-4 4H3',
+  coin: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM15 9.5C14.4 8.5 13.3 8 12 8c-1.7 0-3 .9-3 2s1.3 1.6 3 2 3 .9 3 2-1.3 2-3 2c-1.3 0-2.4-.5-3-1.5M12 6.5V8M12 16v1.5',
   copy: 'M8 8h13v13H8zM16 8V3H3v13h5',
   plus: 'M12 5v14M5 12h14',
   settings: 'M12 8a4 4 0 1 1 0 8 4 4 0 0 1 0-8ZM9 3h6l1 3 3 1 2 5-2 5-3 1-1 3H9l-1-3-3-1-2-5 2-5 3-1 1-3Z',

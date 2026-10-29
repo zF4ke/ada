@@ -34,6 +34,8 @@ export function codexEffortsFor(model: string, metadata?: Pick<ModelMetadata, 'r
   if (reported?.length) return codexEfforts.filter(effort => reported.includes(effort));
   return model === 'codex/gpt-6-luna' ? codexEfforts.slice(0, 5) : codexEfforts;
 }
+/** Codex web search is on unless the owner turned it off for this route. */
+export function codexWebSearch(route: Pick<ModelRoute, 'model' | 'nativeWeb'> | undefined) { return Boolean(route && isCodexModel(route.model) && route.nativeWeb !== false); }
 /** Account models from discovery, or the defaults before Codex has answered. */
 export function codexModelChoices(catalog?: ModelMetadata[]) {
   const listed = (catalog ?? []).filter(entry => isCodexModel(entry.id) && entry.endpoints.length).map(entry => ({ id: entry.id, name: entry.name, free: false }));
@@ -47,16 +49,21 @@ export const localChoice = { id: 'local/model', name: 'Local model', free: true 
 export function isLocalModel(model: string) { return model === localChoice.id; }
 /** Picker order: free routing, then subscriptions, then paid API models. */
 export const allModelChoices = [freeRouterChoice, ...codexChoices, ...modelChoices.slice(1), cliChoice, localChoice] as const;
-export type OpenRouterModel = { id: string; name: string; free: boolean; modalities: string[]; price: Price };
+export type OpenRouterModel = { id: string; name: string; free: boolean; modalities: string[]; price: Price; tools?: boolean };
 /** Reserve local and subscription identities for their own adapters. */
 export function isOpenRouterModel(id: string) {
   return id.length <= 200 && /^[a-z0-9][a-z0-9._-]*\/[a-z0-9][a-z0-9._:-]*$/i.test(id) && !/^(?:local|codex|opencode)\//i.test(id);
 }
-export function configuredModelChoices(state?: Pick<ModelState, 'configuration' | 'catalog'>) {
-  const choices: { id: string; name: string; free: boolean }[] = [freeRouterChoice, ...codexModelChoices(state?.catalog), ...modelChoices.slice(1), cliChoice, localChoice];
+/** Every free OpenRouter model that accepts tool calls. Ada's tasks need tools, so the others are left out. */
+export function freeOpenRouterChoices(models?: OpenRouterModel[]) {
+  return (models ?? []).filter(model => model.free && model.tools && model.id !== freeRouterChoice.id && isOpenRouterModel(model.id))
+    .sort((a, b) => a.name.localeCompare(b.name)).map(model => ({ id: model.id, name: model.name.replace(/\s*\(free\)\s*$/i, ''), free: true }));
+}
+export function configuredModelChoices(state?: Pick<ModelState, 'configuration' | 'catalog'> & Partial<Pick<ModelState, 'openRouterModels'>>) {
+  const choices: { id: string; name: string; free: boolean }[] = [freeRouterChoice, ...codexModelChoices(state?.catalog), ...freeOpenRouterChoices(state?.openRouterModels), ...modelChoices.slice(1), localChoice];
   for (const route of state?.configuration.routes ?? []) if (!choices.some(choice => choice.id === route.model)) {
-    // An enabled Codex model the account no longer lists stays out of the picker unless it is still selected.
-    if (isCodexModel(route.model) && route.model !== state?.configuration.selected) continue;
+    // An enabled Codex model the account no longer lists, or the retired CLI route, stays out of the picker unless it is still selected.
+    if ((isCodexModel(route.model) || isCliModel(route.model)) && route.model !== state?.configuration.selected) continue;
     choices.push({ id: route.model, name: state?.catalog.find(model => model.id === route.model)?.name ?? route.model, free: route.charging === 'free' });
   }
   return choices;

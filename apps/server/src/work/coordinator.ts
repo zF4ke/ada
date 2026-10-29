@@ -15,7 +15,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { persistenceDetail, type Persistence } from '../persistence.ts';
 import type { ModelService } from '../models/service.ts';
 import type { ChatMessage } from '../models/request.ts';
-import { isLocalModel, isCliModel, isCodexModel, allModelChoices, isOpenRouterModel, zenChoice, type ModelAttempt } from '../../../../packages/protocol/src/models.ts';
+import { isLocalModel, isCliModel, isCodexModel, codexWebSearch, allModelChoices, isOpenRouterModel, zenChoice, type ModelAttempt } from '../../../../packages/protocol/src/models.ts';
 import { ModelError } from '../models/json.ts';
 import type { Task, TaskCommand, TaskClaim, Resource } from '../../../../packages/protocol/src/work.ts';
 import { LocalTools, workTools } from './tools.ts';
@@ -590,7 +590,7 @@ export class WorkCoordinator extends EventEmitter {
     }
     if (!attempt) {
       const operationId = randomUUID();
-      if (task.purpose === 'owner' && current && activation && isCodexModel(task.model) && configuration?.routes.find(route => route.model === task.model)?.nativeWeb === true) {
+      if (task.purpose === 'owner' && current && activation && codexWebSearch(configuration?.routes.find(route => route.model === task.model))) {
         request = { ...request, nativePublicWeb: { version: 1, policy: nativeWebPolicy, taskId: task.id, taskRevision: claim.revision, generation: claim.generation, activationId: activation.id, operationId } };
       }
       attempt = (await this.persistence.work('admit', claim, { id: operationId, effectKey: key, adapter: 'model', request, resources: [], ...(request.nativePublicWeb ? { activationId: activation!.id } : {}) }, randomUUID())).attempt;

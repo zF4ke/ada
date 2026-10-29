@@ -10,6 +10,8 @@ function categoryFromError(raw: unknown): string {
   const text = [error.message, metadata.raw].filter(value => typeof value === 'string').join('\n');
   if (Buffer.byteLength(text) > maximumErrorBytes) return '';
   if (/context.{0,30}(length|window|limit)|maximum.{0,20}(token|context)|too many tokens/i.test(text)) return 'input_limit';
+  if (/data policy|privacy settings/i.test(text)) return 'data_policy';
+  if (/free-models-per-day|free.{0,20}model.{0,40}(per day|daily)/i.test(text)) return 'free_daily_limit';
   if (/tool_choice|support.{0,30}tool use/i.test(text)) return 'capability_unavailable';
   if (/JSON Schema.{0,40}(keyword|support)|keyword.{0,40}not supported/i.test(text)) return 'tool_schema';
   return '';
@@ -42,14 +44,18 @@ export async function openRouterError(response: Response): Promise<ModelError> {
   const seconds = retryAfter && /^\d+$/.test(retryAfter) ? Number(retryAfter) : null;
   const date = retryAfter ? Date.parse(retryAfter) : NaN;
   const delay = seconds !== null ? seconds * 1000 : Number.isFinite(date) ? Math.max(0, date - Date.now()) : undefined;
-  const category = [400, 404, 413, 422].includes(status) ? await errorCategory(response) : '';
-  if (!category && ![400, 404, 413, 422].includes(status)) await response.body?.cancel().catch(() => undefined);
+  const inspected = [400, 404, 413, 422, 429].includes(status);
+  const category = inspected ? await errorCategory(response) : '';
+  if (!category && !inspected) await response.body?.cancel().catch(() => undefined);
   return classifiedError(status, category, delay);
 }
 
 function classifiedError(status: number, category: string, delay?: number, streamed = false): ModelError {
   if (category === 'temporary_availability') return new ModelError('route_unavailable', 'The provider is temporarily unavailable. Ada will retry automatically.', true,
     delay !== undefined && Number.isSafeInteger(delay) ? delay : undefined);
+  // OpenRouter refuses free models until the account allows them, and caps free requests per day.
+  if (category === 'data_policy') return new ModelError('route_unavailable', 'OpenRouter\'s privacy settings block this free model. Allow free model providers at openrouter.ai/settings/privacy, then try again.');
+  if (category === 'free_daily_limit') return new ModelError('rate_limited', 'You reached OpenRouter\'s daily limit for free models. It resets tomorrow. Adding 10 USD of OpenRouter credits raises it to 1,000 requests a day.');
   if ([400, 404, 413, 422].includes(status)) {
     if (category === 'input_limit' || status === 413) return new ModelError('input_limit', 'The provider cannot fit this request in its context window. Ada will rebuild a smaller context.');
     if (category === 'capability_unavailable') return new ModelError('capability_unavailable', 'The selected provider does not support this tool-call request. Choose another provider for this model.');

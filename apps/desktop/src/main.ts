@@ -216,6 +216,7 @@ async function main() {
   ipcMain.handle('ada:model-key', (event, key: unknown) => { guard(event); return conversation.modelRequest('/key', key, true); });
   ipcMain.handle('ada:zen-key', (event, input: unknown) => { guard(event); return conversation.modelRequest('/zen/key', input, true); });
   ipcMain.handle('ada:web-search', (event, key?: string) => { guard(event); return conversation.modelRequest('/search', key === undefined ? undefined : { key }, key !== undefined); });
+  ipcMain.handle('ada:intelligence', (event, key?: string) => { guard(event); return conversation.modelRequest('/intelligence', key === undefined ? undefined : { key }, key !== undefined); });
   ipcMain.handle('ada:media-connection', (event, input) => { guard(event); return conversation.mediaConnection(input); });
   const personalSource = new PersonalSource(dataDirectory);
   ipcMain.handle('ada:personal-source', (event, input) => {

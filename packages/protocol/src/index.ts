@@ -189,6 +189,7 @@ export type DesktopBridge = {
   connectOpenRouter(key: string): Promise<ModelState>;
   connectZen(key: string, policy: string): Promise<ModelState>;
   webSearch(key?: string): Promise<import('./web-search.ts').WebSearchState>;
+  intelligence(key?: string): Promise<import('./intelligence.ts').IntelligenceState>;
   mediaConnection(input?: import('./media.ts').MediaSettingsInput): Promise<import('./media.ts').MediaState>;
   recentThreads(provider: import('./thread-history.ts').ThreadHistoryProvider, cursor?: string, options?: import('./thread-history.ts').ThreadHistoryListOptions): Promise<import('./thread-history.ts').ThreadHistoryPreview>;
   searchThreads(input: import('./thread-history.ts').ThreadHistorySearchRequest): Promise<import('./thread-history.ts').ThreadHistorySearch>;

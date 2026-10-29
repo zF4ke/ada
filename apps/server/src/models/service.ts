@@ -1,9 +1,11 @@
 import { createHash } from 'node:crypto';
 import { EventEmitter } from 'node:events';
-import { zenChoice, cliChoice, isCliModel, isCodexModel, codexModelName, isLocalModel, localChoice, modelRouteProviders, type ModelAttempt, type ModelState } from '../../../../packages/protocol/src/models.ts';
+import { zenChoice, cliChoice, isCliModel, isCodexModel, codexWebSearch, codexModelName, isLocalModel, localChoice, modelChoices, modelRouteProviders, type ModelAttempt, type ModelMetadata, type ModelState } from '../../../../packages/protocol/src/models.ts';
 import { CodexRoute } from '../codex/route.ts';
 import type { Persistence } from '../persistence.ts';
-import { ModelCatalog, isFree } from './catalog.ts';
+import { ModelCatalog, isFree, catalogLifetime } from './catalog.ts';
+import { CatalogMemory } from './catalog-memory.ts';
+import { IntelligenceIndex } from './intelligence-index.ts';
 import { ModelCredentials } from './credentials.ts';
 import { ModelError, ToolProposalError, object } from './json.ts';
 import { OpenRouter, unknownUsage, mergeUsage } from './openrouter.ts';
@@ -47,6 +49,9 @@ export class ModelService extends EventEmitter {
   private configurationWrites: Promise<unknown> = Promise.resolve();
   private readonly nativeResults = new Map<string, { attempt: ModelAttempt; authorize(): Promise<void> }>();
   private readonly accounting: AccountingReconciler;
+  private readonly memory: CatalogMemory;
+  readonly intelligence: IntelligenceIndex;
+  private displayTimer?: ReturnType<typeof setInterval>;
   private changeConfiguration<T>(change: () => Promise<T>): Promise<T> {
     const pending = this.configurationWrites.then(change); this.configurationWrites = pending.catch(() => undefined); return pending;
   }
@@ -59,6 +64,7 @@ export class ModelService extends EventEmitter {
     super(); this.credentials = credentials; this.codex = codex; this.cli = cli ?? new OpenCodeCli(); this.local = local;
     this.accounting = new AccountingReconciler(persistence, adapter, credentials, attempt => this.emit('attempt', attempt));
     this.zen = zen ?? { catalog: new ZenCatalog(), adapter: new Zen(), credentials: new ModelCredentials(directory, process.env.OPENCODE_API_KEY ?? '', 'zen') };
+    this.memory = new CatalogMemory(directory); this.intelligence = new IntelligenceIndex(directory);
   }
   async initialize(discoverAccount = true) {
     await this.codex.adapter.recoverImages();
@@ -72,7 +78,27 @@ export class ModelService extends EventEmitter {
     try { await this.credentials.load(); } catch { this.credentialError = 'The saved API key could not be opened. Reconnect OpenRouter.'; }
     try { await this.zen.credentials.load(); } catch { this.zenCredentialError = 'The saved Zen key could not be opened. Reconnect Zen.'; }
     if (discoverAccount && isCodexModel(this.configuration.selected)) await this.refreshCodex();
+    await Promise.all([this.memory.load(), this.intelligence.load()]);
     this.accounting.start();
+    if (discoverAccount) {
+      // Prices and scores load in the background and refresh every few hours. The picker never waits for them.
+      void this.refreshDisplay();
+      this.displayTimer = setInterval(() => void this.refreshDisplay(), catalogLifetime); this.displayTimer.unref?.();
+    }
+  }
+  private async refreshDisplay(force = false) {
+    await Promise.allSettled([this.catalog.refresh(this.configuration.routes.map(route => route.model), force), this.intelligence.refresh()]);
+    this.memory.remember(this.catalog.read());
+  }
+  /** Live entries with remembered prices and Artificial Analysis scores filled in. */
+  private presentCatalog() {
+    const live = this.catalog.read(); this.memory.remember(live);
+    const known = [...new Set([...modelChoices.map(choice => choice.id), ...this.configuration.routes.map(route => route.model)])];
+    return [...live, ...this.memory.unloaded(known, live)].map(entry => this.memory.present(entry)).map(entry => this.scored(entry));
+  }
+  private scored(entry: ModelMetadata): ModelMetadata {
+    if (entry.router || isLocalModel(entry.id) || isCliModel(entry.id) || entry.id === zenChoice.id) return entry;
+    return { ...entry, intelligence: this.intelligence.score(entry.id, entry.name) ?? entry.intelligence };
   }
   /** Follow the Codex plan: a selected model the account no longer lists moves to one it does. Same subscription, no new charge. */
   private async refreshCodex() {
@@ -89,10 +115,11 @@ export class ModelService extends EventEmitter {
   }
   state(): ModelState {
     const connections = { local: Boolean(this.configuration.local), openrouter: this.credentials.configured(), zen: this.zen.credentials.configured(), opencodecli: this.zen.credentials.configured(), codex: this.codex.state().available };
-    return { nativeWebSupported: true, configurationRevision: nativeWebDigest(this.configuration), configuration: structuredClone(this.configuration), catalog: [...this.catalog.read(), this.zen.catalog.read(), cliCatalogEntry(), ...this.codex.read(), localMetadata(this.configuration.local)], openRouterModels: this.catalog.inventory(), local: structuredClone(this.localState), embeddingMetadata: this.catalog.readEmbedding(),
+    return { nativeWebSupported: true, configurationRevision: nativeWebDigest(this.configuration), configuration: structuredClone(this.configuration), catalog: [...this.presentCatalog(), this.zen.catalog.read(), cliCatalogEntry(), ...this.codex.read().map(entry => this.scored(entry)), localMetadata(this.configuration.local)], openRouterModels: this.catalog.inventory(), local: structuredClone(this.localState), embeddingMetadata: this.catalog.readEmbedding(),
       configured: isLocalModel(this.configuration.selected) ? connections.local : isCodexModel(this.configuration.selected) ? this.codex.configured(this.configuration.selected) : this.configuration.selected === zenChoice.id || this.configuration.selected === cliChoice.id ? connections.zen : connections.openrouter, connections, codex: this.codex.state(), zenPolicy: this.zen.catalog.policy(), liveVerified: [...this.verified] };
   }
-  async refresh() { await Promise.allSettled([this.catalog.refresh(this.configuration.routes.map(route => route.model)), this.zen.catalog.refresh(), this.refreshCodex(), this.refreshLocal()]); return this.state(); }
+  /** The Refresh button: prices always reload. Scores still refresh at most once a day. */
+  async refresh() { await Promise.allSettled([this.refreshDisplay(true), this.zen.catalog.refresh(), this.refreshCodex(), this.refreshLocal()]); return this.state(); }
   refreshEmbeddingMetadata() { return this.catalog.refreshEmbedding(); }
   async discoverLocal(raw: unknown) {
     const { baseUrl } = object(raw);
@@ -234,7 +261,7 @@ export class ModelService extends EventEmitter {
     const configuration = structuredClone(this.configuration);
     const route = configuration.routes.find(route => route.model === input.model);
     if (!route) throw new ModelError('model_disabled', 'Enable this model before using it.');
-    if (grant && route.nativeWeb !== true) throw new ModelError('route_changed', 'Native public web is disabled for this route.');
+    if (grant && !codexWebSearch(route)) throw new ModelError('route_changed', 'Native public web is disabled for this route.');
     const capabilities = { tools: Boolean(tools?.length), images: messages.some(message => Array.isArray(message.content) && message.content.some(part => part.type === 'image_url')) };
     if (usingLocal && (!configuration.local || capabilities.images && !configuration.local.images)) throw new ModelError('capability_unavailable', 'Configure an image-capable local model before sending images.');
     const evidence = usingZen || usingCli ? await this.zen.catalog.admit(configuration.zenPolicy, usingCli ? { tools: false, images: false } : capabilities) : undefined;
@@ -379,6 +406,7 @@ export class ModelService extends EventEmitter {
   releaseSession(sessionId: string) { return this.codex.adapter.release(sessionId); }
   async settle(id: string) { await this.active.get(id)?.done; }
   async close() {
+    clearInterval(this.displayTimer);
     this.lifetime.abort();
     await this.accounting.close();
     for (const task of this.active.values()) task.controller.abort();

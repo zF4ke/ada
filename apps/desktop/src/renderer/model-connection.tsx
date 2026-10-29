@@ -4,6 +4,7 @@ import { Icon, InlineNotice, TextButton } from './design-system/components.tsx';
 import { BrandIcon } from './design-system/brand-icon.tsx';
 import { ProviderKeyForm } from './provider-key-form.tsx';
 import { WebSearchSettings } from './web-search-settings.tsx';
+import { IntelligenceSettings } from './intelligence-settings.tsx';
 import { MediaSettings } from './media-settings.tsx';
 import { Dialog } from './design-system/dialog.tsx';
 import { ConnectionStatus } from './connection-status.tsx';
@@ -13,7 +14,8 @@ export function ModelConnections({ state, busy, setState, action, save }: { stat
   const [acceptedPolicy, setAcceptedPolicy] = useState('');
   const [savingPolicy, setSavingPolicy] = useState(false), [policyError, setPolicyError] = useState('');
   const [details, setDetails] = useState<'data-use' | 'environment'>();
-  const accepted = Boolean(state.zenPolicy && (acceptedPolicy === state.zenPolicy.revision || state.configuration.zenPolicy === state.zenPolicy.revision));
+  const [pendingChoice, setPendingChoice] = useState<boolean>();
+  const accepted = pendingChoice ?? Boolean(state.zenPolicy && (acceptedPolicy === state.zenPolicy.revision || state.configuration.zenPolicy === state.zenPolicy.revision));
   const connections = state.connections;
   return <section className="provider-connections" aria-label="Connections">
     <div className="model-section-heading"><h3>AI providers</h3><TextButton icon="terminal" onClick={() => setDetails('environment')}>Environment setup</TextButton></div>
@@ -27,9 +29,10 @@ export function ModelConnections({ state, busy, setState, action, save }: { stat
         <label className="data-use"><input type="checkbox" role="switch" className="ui-switch" checked={accepted} disabled={busy || savingPolicy || !state.zenPolicy} aria-busy={savingPolicy} onChange={event => {
           const revision = event.target.checked ? state.zenPolicy!.revision : '';
           if (connections?.zen) {
-            setSavingPolicy(true); setPolicyError('');
+            // The switch follows the owner's choice at once; a failed save puts it back.
+            setSavingPolicy(true); setPolicyError(''); setPendingChoice(Boolean(revision));
             void save(configuration => ({ ...configuration, zenPolicy: revision || undefined })).then(() => setAcceptedPolicy(''))
-              .catch(() => setPolicyError('Could not save data use consent. Try again.')).finally(() => setSavingPolicy(false));
+              .catch(() => setPolicyError('Could not save data use consent. Try again.')).finally(() => { setPendingChoice(undefined); setSavingPolicy(false); });
           }
           else setAcceptedPolicy(revision);
         }} />Allow Meta to train on prompts and replies</label>
@@ -46,6 +49,7 @@ export function ModelConnections({ state, busy, setState, action, save }: { stat
       <button className="text-button" disabled={busy} onClick={() => void action(async () => setState(await window.ada.models(true)))}><Icon name="refresh" />Check connection</button>
     </section>
     <WebSearchSettings inline />
+    <IntelligenceSettings />
     <MediaSettings connection={window.ada.mediaConnection} />
     {details && <Dialog title={details === 'data-use' ? 'Data use' : 'Environment setup'} onClose={() => setDetails(undefined)}>
       {details === 'data-use' ? <p className="setting-detail connection-policy-text">{state.zenPolicy?.text ?? 'Refresh model information to check current data use before connecting.'}</p> : <div className="connection-setup">
