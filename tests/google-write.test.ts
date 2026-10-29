@@ -135,3 +135,15 @@ test('task adapter retains unknown remote effects while releasing the account fo
     assert.equal(calls, 1); assert.ok(!JSON.stringify(result).includes('fixture-secret'));
   } finally { globalThis.fetch = savedFetch; await plugins.close(); await f.close(); }
 });
+
+test('an event can ask Google for a Meet link, and only events accept it', () => {
+  const base = { action: 'create', calendarId: 'primary', summary: 'Reunião com Vasco', start: '2026-11-04T16:30:00+00:00', end: '2026-11-04T17:00:00+00:00', timeZone: 'Europe/Lisbon' };
+  const plan = googleWritePlan('event', { ...base, meet: true });
+  assert.equal(plan.url.searchParams.get('conferenceDataVersion'), '1');
+  const request = (plan.body!.conferenceData as { createRequest: { requestId: string; conferenceSolutionKey: { type: string } } }).createRequest;
+  assert.equal(request.conferenceSolutionKey.type, 'hangoutsMeet'); assert.match(request.requestId, /^[0-9a-f-]{36}$/);
+  assert.equal(googleWritePlan('event', { ...base, meet: false }).body!.conferenceData, undefined);
+  assert.throws(() => googleWritePlan('event', { ...base, meet: 'yes' }), /meet must be true or false/);
+  assert.throws(() => googleWritePlan('task', { action: 'create', taskListId: 'list', title: 'x', meet: true }), /Invalid Google write/);
+  assert.equal(googleWritePlan('event', { action: 'update', calendarId: 'primary', itemId: 'event', etag: '"1"', meet: true }).method, 'PATCH', 'An existing event can gain a Meet link');
+});
