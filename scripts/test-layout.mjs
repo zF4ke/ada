@@ -806,7 +806,8 @@ try {
   const openCodeConnection = page.getByRole('region', { name: 'OpenCode connection', exact: true });
   await page.getByRole('tab', { name: 'AI providers', exact: true }).click();
   await page.getByLabel('Zen API key').fill('fixture-zen-key');
-  assert.equal(await openCodeConnection.getByRole('button', { name: 'Connect', exact: true }).isDisabled(), true);
+  // A key can be saved without accepting the training terms; the terms only gate the models that need them.
+  assert.equal(await openCodeConnection.getByRole('button', { name: 'Connect', exact: true }).isDisabled(), false);
   await page.getByRole('switch', { name: 'Allow Meta to train on prompts and replies' }).check();
   await openCodeConnection.getByRole('button', { name: 'Connect', exact: true }).click();
   await openCodeConnection.getByRole('button', { name: 'Update key', exact: true }).waitFor();
