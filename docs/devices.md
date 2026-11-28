@@ -52,6 +52,6 @@ Tools execute on the server PC. A file path there is not a local Explorer path o
 
 ## Keep the server available
 
-Ada Server controls startup at login and manual start/stop. Closing its window leaves the server running. A manual stop remains stopped until you start it again.
+Settings > General controls whether Ada and its server start when you sign in. Ada Server controls manual start/stop. Closing its window leaves the server running. A manual stop remains stopped until you start it again.
 
 To replace a PC, use [Move a server](guide/moving-server.md). Knowledge sync does not transfer an executable task runtime.

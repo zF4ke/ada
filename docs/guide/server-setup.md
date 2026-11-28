@@ -4,7 +4,7 @@ Most PCs should use the installer with **Client + Server**. Choose **Server** fo
 
 ## Installed server
 
-Open **Ada Server** to start or stop the server and configure startup at login. A manual stop stays stopped until you start it again. Closing the management window leaves the server running.
+Open **Ada Server** to start or stop the server. Choose whether Ada and the server start when you sign in under **Settings > General**; on a PC with only the server installed, that choice is in Ada Server. A manual stop stays stopped until you start it again. Closing the management window leaves the server running.
 
 Setup installs under `%LOCALAPPDATA%\Ada\app` and retains data under `%LOCALAPPDATA%\Ada`. Updating preserves that data. Uninstall removes the application and keeps the retained home.
 

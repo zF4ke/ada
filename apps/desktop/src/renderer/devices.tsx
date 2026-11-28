@@ -13,6 +13,7 @@ import { DataSecuritySettings } from './data-security-settings.tsx';
 import { DeviceSyncProgress } from './device-sync-progress.tsx';
 import { PluginLibrary } from './plugin-library.tsx';
 import { RecoveryUpdates } from './recovery-updates.tsx';
+import { StartupSettings } from './startup-settings.tsx';
 
 const roles = { 'client-server': 'Client and server', server: 'Server', client: 'Client' };
 const statuses = { ready: 'Connected', syncing: 'Syncing', paused: 'Paused', offline: 'Offline', error: 'Waiting to reconnect' };
@@ -79,13 +80,6 @@ export function DevicesView({ compact = false, section = 'network' }: { compact?
       if (value.action === 'refresh') { const nextManagement = await window.ada.management(); if (alive.current) setManagement(nextManagement); }
     } catch (error) { if (alive.current) setError(error instanceof Error ? error.message : 'Could not update devices.'); }
     finally { if (alive.current) { setBusy(false); setRefreshing(false); } }
-  }
-  async function settings(key: 'clientAtLogin' | 'serverAtLogin', value: boolean) {
-    if (!management) return;
-    setBusy(true);
-    try { const next = { clientAtLogin: management.clientAtLogin, serverAtLogin: management.serverAtLogin, [key]: value }; await window.ada.configureManagement(next); setManagement({ ...management, ...next }); }
-    catch (error) { setError(error instanceof Error ? error.message : 'Could not save startup settings.'); }
-    finally { setBusy(false); }
   }
   function peerSettings(peer: SyncPeer, enabled: boolean, intervalSeconds: number) { void command({ action: 'configure', id: peer.id, enabled, intervalSeconds }); }
   async function power(running: boolean) {
@@ -159,7 +153,7 @@ export function DevicesView({ compact = false, section = 'network' }: { compact?
         {!compact && <header className="devices-page-heading"><div><h1>Settings</h1><p>Choose how Ada runs on this PC.</p></div></header>}
         <div className="device-setting"><div><h3>Device connections</h3><p>Allow paired PCs to connect over Tailscale.</p></div><Toggle label="Device connections" checked={state.enabled} disabled={busy} onChange={enabled => void command({ action: 'enable', enabled })} /></div>
         {management?.components.server && <div className="device-setting"><div><h3>Background server</h3><p>{management.serverRunning ? 'Running. Closing this window keeps tasks and sync active.' : 'Stopped. Tasks and sync will continue when you start it.'}</p></div><TextButton icon={management.serverRunning ? 'stop' : 'play'} disabled={busy} onClick={() => void power(!management.serverRunning)}>{management.serverRunning ? 'Stop server' : 'Start server'}</TextButton></div>}
-        {management && <>{management.components.server && <div className="device-setting"><div><h3>Start server at login</h3><p>Keep tasks and sync running when the client is closed.</p></div><Toggle label="Start server at login" checked={management.serverAtLogin} disabled={busy} onChange={value => void settings('serverAtLogin', value)} /></div>}{management.components.client && <div className="device-setting"><div><h3>Start client at login</h3><p>Make Ada available from the tray.</p></div><Toggle label="Start client at login" checked={management.clientAtLogin} disabled={busy} onChange={value => void settings('clientAtLogin', value)} /></div>}
+        {management && <>{!management.components.client && <StartupSettings />}
           {!compact && <div className="device-storage"><Icon name="group" /><div><h3>Data location</h3><p>{management.dataDirectory}</p></div><TextButton icon="arrow" onClick={() => void window.ada.revealData()}>Open folder</TextButton></div>}
         </>}
         {management?.serverRunning && <div className="device-setting"><div><h3>Provider connections</h3><p>{compact ? 'Manage provider accounts, model keys and web search.' : "Open Settings > AI providers in Ada to manage provider accounts."}</p></div>{compact && <TextButton icon="model" onClick={openModelSettings}>Open model settings</TextButton>}</div>}

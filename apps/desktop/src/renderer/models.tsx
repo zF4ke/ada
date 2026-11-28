@@ -11,6 +11,7 @@ import { SettingsCategories, type SettingsCategory } from './settings-categories
 import { SoundSettings } from './sound-settings.tsx';
 import { DisplaySettings } from './display-settings.tsx';
 import { WindowSettings } from './window-settings.tsx';
+import { StartupSettings } from './startup-settings.tsx';
 import { NavigationShortcutSettings } from './navigation-shortcuts.tsx';
 import { DataSecuritySettings } from './data-security-settings.tsx';
 import { PersonalSourceSettings } from './personal-source.tsx';
@@ -182,6 +183,7 @@ export function ModelPicker({ connected, onOpenChange, trailing, closeRevision =
       <div role="tabpanel" id="settings-general" aria-labelledby="settings-tab-general" hidden={category !== 'general'}>
       <h3>General</h3>
       <WindowSettings autoHide={autoHide} openExpanded={openExpanded} />
+      <StartupSettings />
       <ModelShortcut shortcut={shortcut} />
       <NavigationShortcutSettings />
       <PersonalSourceSettings model={selected} />
