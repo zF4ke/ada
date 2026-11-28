@@ -40,8 +40,10 @@ export async function bundleDevelopment(app) {
   await verifiedDownload(git, zip, [join(cache, 'mingit.zip'), ...(process.env.ADA_COMPOSITION_DEVELOPMENT?[join(process.env.ADA_COMPOSITION_DEVELOPMENT,'mingit.zip')]:[]), ...(data ? [join(data, 'app/resources/development/mingit.zip')] : [])]);
   const tools = join(cache, 'toolchain'); await rm(tools, { recursive: true, force: true }); await mkdir(tools, { recursive: true });
   const literal = value => `'${value.replaceAll("'", "''")}'`;
-  const extract = `Expand-Archive -LiteralPath ${literal(zip)} -DestinationPath ${literal(join(tools, 'git'))}`;
-  await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(extract, 'utf16le').toString('base64')], { windowsHide: true });
+  const extract = `$ErrorActionPreference = 'Stop'; Expand-Archive -LiteralPath ${literal(zip)} -DestinationPath ${literal(join(tools, 'git'))}`;
+  // A PowerShell 7 parent passes its PSModulePath, which makes Windows PowerShell load an incompatible Archive module.
+  const { PSModulePath: _inherited, ...environment } = process.env;
+  await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(extract, 'utf16le').toString('base64')], { windowsHide: true, env: environment });
   const npm = join(dirname(process.execPath), 'node_modules/npm');
   await cp(npm, join(tools, 'node_modules/npm'), { recursive: true });
   await cp(process.execPath, join(tools, 'node.exe'));

@@ -33,9 +33,11 @@ export async function bundleSearch(server) {
   const destination = join(server, 'tools/ripgrep');
   const literal = value => `'${value.replaceAll("'", "''")}'`;
   try {
-    const script = `Expand-Archive -LiteralPath ${literal(archive)} -DestinationPath ${literal(temporary)}`;
+    const script = `$ErrorActionPreference = 'Stop'; Expand-Archive -LiteralPath ${literal(archive)} -DestinationPath ${literal(temporary)}`;
+    // A PowerShell 7 parent passes its PSModulePath, which makes Windows PowerShell load an incompatible Archive module.
+    const { PSModulePath: _inherited, ...environment } = process.env;
     await promisify(execFile)('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand',
-      Buffer.from(script, 'utf16le').toString('base64')], { windowsHide: true });
+      Buffer.from(script, 'utf16le').toString('base64')], { windowsHide: true, env: environment });
     await mkdir(destination, { recursive: true });
     const source = join(temporary, `ripgrep-${ripgrepRelease.version}-x86_64-pc-windows-msvc`);
     for (const file of ['rg.exe', 'COPYING', 'LICENSE-MIT', 'UNLICENSE']) await cp(join(source, file), join(destination, file));
