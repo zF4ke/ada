@@ -44,5 +44,6 @@
     "esbuild": "0.28.2",
     "rcedit": "5.0.2",
     "typescript": "7.0.2"
-  }
+  },
+  "license": "PolyForm-Noncommercial-1.0.0"
 }
