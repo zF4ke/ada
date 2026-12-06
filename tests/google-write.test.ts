@@ -137,7 +137,7 @@ test('task adapter retains unknown remote effects while releasing the account fo
 });
 
 test('an event can ask Google for a Meet link, and only events accept it', () => {
-  const base = { action: 'create', calendarId: 'primary', summary: 'Reunião com Vasco', start: '2026-11-04T16:30:00+00:00', end: '2026-11-04T17:00:00+00:00', timeZone: 'Europe/Lisbon' };
+  const base = { action: 'create', calendarId: 'primary', summary: 'Team meeting', start: '2026-11-04T16:30:00+00:00', end: '2026-11-04T17:00:00+00:00', timeZone: 'Europe/Lisbon' };
   const plan = googleWritePlan('event', { ...base, meet: true });
   assert.equal(plan.url.searchParams.get('conferenceDataVersion'), '1');
   const request = (plan.body!.conferenceData as { createRequest: { requestId: string; conferenceSolutionKey: { type: string } } }).createRequest;
